@@ -1,0 +1,280 @@
+import Foundation
+
+/// Reminders and the calendar, from what was said. Only reading the words here: nothing of the calendar itself.
+enum NusyAgendaIntent: Equatable {
+    /// A moment: with an hour, or a whole day.
+    struct When: Equatable { var date: Date; var hasTime: Bool; var repeats: Repeat? = nil }
+    /// "Todo dia", "toda segunda", "a cada 2 semanas".
+    enum Repeat: Equatable { case days(Int), weeks(Int), months(Int), workdays }
+    case remind(String, When?)
+    case event(String, When)
+    /// What's on, from one moment to another; `name` is the day as it was asked ("", for the next thing only).
+    case agenda(from: Date, to: Date)
+    case next
+    case reminders
+    /// Every few hours or minutes: macOS's reminders don't do that, and a wrong one would be worse than none.
+    case tooOften
+
+    private static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
+    }
+    private static func matches(_ t: String, _ p: String) -> [String]? {
+        guard let r = try? NSRegularExpression(pattern: p), let m = r.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) else { return nil }
+        return (0..<m.numberOfRanges).map { Range(m.range(at: $0), in: t).map { String(t[$0]) } ?? "" }
+    }
+
+    static func parse(_ input: String, now: Date = Date(), calendar: Calendar = .current) -> Self? {
+        // One letter for one letter, so what's found in the folded words can be cut from the real ones.
+        let text = input.precomposedStringWithCanonicalMapping.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .!?,"))
+        let t = fold(text)
+        guard !t.isEmpty, t.count == text.count, t.count <= 300 else { return nil }
+        if matches(t, #"^(?:(?:me )?(?:mostra|mostre|lista|liste|listar|le|leia|ver|quais (?:sao )?)\s*)?(?:os )?meus lembretes$|^quais lembretes (?:eu )?tenho$|^(?:mostra|lista|listar|ver) (?:os )?lembretes$|^(?:o que (?:eu )?tenho|o que falta) (?:pra|para) fazer$|^(?:show |list )?my reminders$|^(?:muestra )?mis recordatorios$"#) != nil { return .reminders }
+        if matches(t, #"^(?:qual (?:e )?(?:o )?)?(?:meu )?proximo compromisso$|^(?:what's |whats )?my next (?:event|meeting|appointment)$|^(?:cual es )?mi proxima? (?:cita|evento)$"#) != nil { return .next }
+        if let day = agendaDay(t) { return agenda(day, now, calendar) }
+
+        // "Me lembra de…", "cria um lembrete para…", "me avisa em 10 minutos…"
+        // "Amanhã às 9 me lembra da prova": when comes first.
+        if let m = matches(t, #"^(.{2,50}?),?\s+(me (?:re)?lemb(?:ra|re|rar)|me (?:avisa|avise)|remind me)(?=\s|$)"#) {
+            let lead = split(String(text.prefix(m[1].count)), now, calendar)
+            if lead.0.isEmpty, lead.1 != nil {
+                return parse(String(text.dropFirst(m[0].count - m[2].count)) + " " + String(text.prefix(m[1].count)), now: now, calendar: calendar)
+            }
+        }
+        let remind = #"^(?:me (?:re)?lemb(?:ra|re|rar)|(?:re)?lemb(?:ra|re)[- ]me|(?:cria|crie|criar|adiciona|adicione|coloca|coloque|faz|faca|bota|poe|novo|anota)?\s*(?:um )?(?:novo )?lembrete|remind me|set a reminder|recuerdame|crea un recordatorio)(?=\s|:|,|$)[:,]?\s*"#
+        let warn = #"^(?:me (?:avisa|avise|avisar|chama|chame)|avis(?:a|e)[- ]me|let me know|avisame)(?=\s|,|$)[:,]?\s*"#
+        // Waking up is in the morning: "me acorda às 7".
+        if let head = matches(t, #"^(?:me acord[ae]|wake me up|despiertame)(?=\s|,|$)[:,]?\s*"#)?.first {
+            let (_, when) = split(String(text.dropFirst(head.count)), now, calendar, morning: true)
+            if let when, when.hasTime { return .remind(t.hasPrefix("wake") ? "Wake up" : t.hasPrefix("desp") ? "Despertar" : "Acordar", when) }
+        }
+        for (pattern, needsTime) in [(remind, false), (warn, true)] {
+            guard let head = matches(t, pattern)?.first else { continue }
+            let body = fold(String(text.dropFirst(head.count)))
+            // A question ("me lembra o que é LFA"), or something to watch for ("me avisa se chover"), isn't a reminder.
+            if matches(body, #"^(?:de |do |da )?(?:o que|oque|quem|qual|quais|quando|quanto|como|onde|por que|porque|se|caso|what|who|when|how|where|if|cuando|como|quien|ontem|yesterday|ayer)\b"#) != nil { return nil }
+            if matches(body, oftenPattern) != nil { return .tooOften }
+            let (title, when) = split(String(text.dropFirst(head.count)), now, calendar)
+            if when == nil && (needsTime || title.isEmpty) { continue }
+            // An hour or a day that doesn't exist ("às 25h", "31 de fevereiro"): not a reminder called that.
+            if when == nil, matches(fold(title), #"^(?:as|a|dia|at|a las)\s+\d"#) != nil { return nil }
+            return .remind(title, when)
+        }
+        // "Marca dentista sexta às 10h", "põe reunião na agenda amanhã às 15h"
+        let inAgenda = #"\s*\b(?:na|no|em|a|to|en|in)\s+(?:minha\s+|meu\s+|my\s+|mi\s+|the\s+|la\s+)?(?:agenda|calendario|calendar)\b"#
+        if let head = matches(t, #"^(?:marca|marque|marcar|agenda|agende|agendar|schedule|agendame)\s+(?:(?:pra|para) mim\s+)?"#)?.first
+            ?? (t.range(of: inAgenda, options: .regularExpression) != nil ? matches(t, #"^(?:poe|ponha|coloca|coloque|bota|bote|adiciona|adicione|anota|anote|marca|cria|crie|add|put|pon)\s+"#)?.first : nil) {
+            var rest = String(text.dropFirst(head.count))
+            if let r = fold(rest).range(of: inAgenda, options: .regularExpression), fold(rest).count == rest.count {
+                let f = fold(rest), a = f.distance(from: f.startIndex, to: r.lowerBound), b = f.distance(from: f.startIndex, to: r.upperBound)
+                rest = String(rest.prefix(a)) + String(rest.dropFirst(b))
+            }
+            rest = rest.replacingOccurrences(of: #"^(?:um|uma|o|a)\s+(?:evento|compromisso)\s*(?:de|para|pra|chamado)?\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            if matches(fold(rest), oftenPattern) != nil { return .tooOften }
+            let (raw, when) = split(rest, now, calendar)
+            let bare = raw.replacingOccurrences(of: #"^(?:o|a|os|as|um|uma|the|an?|el|la|una?)\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            let title = bare.prefix(1).uppercased() + bare.dropFirst()
+            if let when, !title.isEmpty { return .event(title, when) }
+        }
+        return nil
+    }
+
+    // MARK: "O que tenho amanhã?"
+
+    private static let dayWords = #"hoje|amanha|depois de amanha|dia|(?:essa |esta |nessa |nesta |na |this |minha )?semana|(?:n[ao] )?(?:proxima )?(?:segunda|terca|quarta|quinta|sexta|sabado|domingo)(?:[- ]feira)?|today|tomorrow|(?:on )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|hoy|manana|(?:el )?(?:lunes|martes|miercoles|jueves|viernes)"#
+    /// "E amanhã?", "e na sexta?", said right after the agenda was read: the agenda of that day.
+    static func follow(_ input: String, now: Date = Date(), calendar: Calendar = .current) -> Self? {
+        let t = fold(input.precomposedStringWithCanonicalMapping.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: " .!?,")))
+        guard t.count <= 60, let m = matches(t, #"^(?:e|and|y)\s+(?:(?:para|pra|pro|no|na|de|do|da|for|on)\s+)?("# + dayWords + ")$") else { return nil }
+        return agenda(m[1] == "dia" ? "hoje" : m[1], now, calendar)
+    }
+    private static func agendaDay(_ t: String) -> String? {
+        let opens = #"(?:o que (?:e que )?(?:eu )?tenho(?: marcado| na agenda| de compromissos?| pra fazer| para fazer)?|(?:quais (?:sao )?(?:os )?)?(?:meus )?compromissos|(?:qual (?:e )?(?:a )?|mostra (?:a )?|ver (?:a )?|abre (?:a )?)?minha agenda|(?:mostra |ver )?(?:a )?agenda|como (?:esta|ta) (?:a )?minha agenda|qual (?:e )?(?:a )?agenda|(?:quais (?:sao )?(?:os )?)?compromissos|(?:eu )?tenho (?:algo|algum compromisso|alguma coisa|compromissos?|reuniao|reunioes)(?: marcad[ao]s?)?|what do i have|what's on(?: my calendar)?|my (?:calendar|agenda|schedule)|que tengo|mi agenda)"#
+        guard let m = matches(t, "^" + opens + #"(?:\s+(?:para|pra|de|do|da|for|on|para el))?(?:\s+("# + dayWords + #"))?(?:\s+(?:de manha|a tarde|de tarde|a noite|de noite))?(?:\s+(?:na|no|in|en) (?:minha |meu |my |mi )?(?:agenda|calendario|calendar))?$"#) else { return nil }
+        // "Agenda" alone is asked about today; "o que tenho" alone means nothing yet.
+        if m[1].isEmpty, matches(t, "agenda|compromissos|calendar|schedule") == nil { return nil }
+        return m[1].isEmpty || m[1] == "dia" ? "hoje" : m[1]
+    }
+    private static func agenda(_ day: String, _ now: Date, _ c: Calendar) -> Self? {
+        let today = c.startOfDay(for: now)
+        if day.hasSuffix("semana") || day.hasSuffix("this week") {
+            return c.date(byAdding: .day, value: 7, to: today).map { .agenda(from: now, to: $0) }
+        }
+        guard let start = self.day(day, now, c), let end = c.date(byAdding: .day, value: 1, to: start) else { return nil }
+        return .agenda(from: start, to: end)
+    }
+
+    // MARK: The moment, cut out of what was said
+
+    private static let weekdays: [(String, Int)] = [("domingo", 1), ("segunda", 2), ("terca", 3), ("quarta", 4), ("quinta", 5), ("sexta", 6), ("sabado", 7),
+        ("sunday", 1), ("monday", 2), ("tuesday", 3), ("wednesday", 4), ("thursday", 5), ("friday", 6), ("saturday", 7),
+        ("lunes", 2), ("martes", 3), ("miercoles", 4), ("jueves", 5), ("viernes", 6)]
+    private static let months: [(String, Int)] = [("jan", 1), ("fev", 2), ("feb", 2), ("mar", 3), ("abr", 4), ("apr", 4), ("mai", 5), ("may", 5), ("jun", 6), ("jul", 7), ("ago", 8), ("aug", 8), ("set", 9), ("sep", 9), ("out", 10), ("oct", 10), ("nov", 11), ("dez", 12), ("dec", 12), ("dic", 12), ("ene", 1)]
+    private static let numbers: [String: Int] = ["um": 1, "uma": 1, "a": 1, "an": 1, "one": 1, "un": 1, "una": 1, "dois": 2, "duas": 2, "two": 2, "dos": 2, "tres": 3, "three": 3, "quatro": 4, "four": 4, "cuatro": 4, "cinco": 5, "five": 5, "seis": 6, "six": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "ten": 10, "diez": 10, "onze": 11, "doze": 12, "quinze": 15, "fifteen": 15, "quince": 15, "vinte": 20, "twenty": 20, "veinte": 20, "trinta": 30, "thirty": 30, "treinta": 30, "quarenta": 40, "forty": 40, "cinquenta": 50, "fifty": 50]
+    private static func number(_ s: String) -> Int? { Int(s) ?? numbers[s] }
+    private static let n = #"\d{1,3}|um|uma|a|an|one|un|una|dois|duas|two|dos|tres|three|quatro|four|cuatro|cinco|five|seis|six|sete|oito|nove|dez|ten|diez|onze|doze|quinze|fifteen|quince|vinte|twenty|veinte|trinta|thirty|treinta|quarenta|forty|cinquenta|fifty"#
+    private static var relative: String { #"(?:em|daqui a|daqui|dentro de|in|en|dentro de)\s+(?:(meia hora|half an hour|media hora)|("# + n + #")\s*(minutos?|mins?|minutes?|horas?|hours?|h|dias?|days?|semanas?|weeks?)(?:\s+(?:e|and|y)\s+(meia|media|half|a half|\d{1,2})(?:\s*(?:minutos?|min|minutes?))?)?)"# }
+    private static let clock = #"(?:(?:la pelas|por volta d?as|as|a las|las|a|at|pelas)\s+(\d{1,2})(?!\d)(?:\s*(?:h(?:rs?|oras?)?|:)\s*(\d{2})?(?!\d))?(?:\s+e\s+(meia|quinze|\d{2}))?(?:\s*(?:horas?))?|(\d{1,2})(?:\s*h(?:rs?|oras?)?\s*(\d{2})?|:(\d{2}))(?!\d))(?:\s*(am|pm|a\.m|p\.m|(?:da|de la|in the|por la) (?:manha|manana|tarde|noite|noche|madrugada|morning|afternoon|evening)))?"#
+    private static let noon = #"(?:ao |a |as |at )?(meio[- ]dia(?: e meia)?|meia[- ]noite|noon|midnight|mediodia|medianoche)"#
+    private static let part = #"(?:(?:de|da|a|pela|na|in the|por la|en la|esta|essa|this)\s+(manha|tarde|noite|morning|afternoon|evening|noche)|(tonight))"#
+    private static let dayPattern = #"(?:(?:para|pra|pro|on|for)\s+)?(?:(depois de amanha|hoje|amanha|day after tomorrow|today|tomorrow|hoy|pasado manana|manana)|(?:n[ao]\s+|nest[ae]\s+|est[ae]\s+|ess[ae]\s+|el\s+|next\s+)?(?:proxim[ao]\s+)?(segunda|terca|quarta|quinta|sexta|sabado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes)(?:[- ]feira)?(?:\s+que vem)?|(?:no |o |el )?dia\s+(\d{1,2})(?:(?:\s+de\s+|/)((?:jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec|dic|ene)(?:eiro|ereiro|co|il|o|ho|osto|embro|ubro|ro|e)?(?![a-z])|\d{1,2}))?|(?:em |no dia )?(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?|(?:em )?(\d{1,2}) de ((?:jan|fev|feb|mar|abr|apr|mai|may|jun|jul|ago|aug|set|sep|out|oct|nov|dez|dec|dic|ene)[a-z]{0,7}))"#
+
+    private static let oftenPattern = #"\b(?:a cada|cada|every|de)\s+(?:(?:\d{1,3}|um|uma|dois|duas|tres|quatro|cinco|dez|quinze|vinte|trinta|two|three|five|ten|thirty|meia)\s+)?(?:horas?|minutos?|min|hours?|minutes?)\b(?:\s+em\s+(?:\d{1,3}\s+)?(?:horas?|minutos?|hora))?"#
+    private static let again = #"(?:(todo (?:santo )?dia util|todos os dias uteis|(?:de )?segunda a sexta(?:[- ]feira)?|every weekday|on weekdays)|(todo (?:santo )?dia|todos os dias|diariamente|every day|daily|todos los dias|cada dia)|(toda semana|todas as semanas|semanalmente|every week|weekly|cada semana)|(todo mes|todos os meses|mensalmente|every month|monthly|cada mes)|(?:todas?|todos?|every|cada|todos los)(?:\s+[ao]s?)?\s+(segunda|terca|quarta|quinta|sexta|sabado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday|lunes|martes|miercoles|jueves|viernes)s?(?:[- ]feiras?)?|(?:a cada|cada|every)\s+(\d{1,2}|dois|duas|tres|quatro|two|three|four)\s+(dias|semanas|meses|days|weeks|months))"#
+    private struct Found { var offset: TimeInterval?, day: Date?, hour: Int?, minute = 0, bare = false, repeats: Repeat?, weekday: Int? }
+
+    /// The title, and the moment when there is one. Time words are only taken from the beginning or the end:
+    /// those in the middle belong to the sentence.
+    private static func split(_ raw: String, _ now: Date, _ c: Calendar, morning: Bool = false) -> (String, When?) {
+        var s = raw.trimmingCharacters(in: CharacterSet(charactersIn: " ,:;"))
+        var f = Found()
+        for _ in 0..<5 {
+            let t = fold(s)
+            guard t.count == s.count else { break }
+            var cut = false
+            // What repeats first: "toda segunda" isn't only the next Monday.
+            for kind in [5, 0, 1, 2, 3, 4] {
+                let p = [relative, clock, noon, part, dayPattern, again][kind]
+                for (pattern, atEnd) in [("^(?:" + p + #")(?=$|[\s,])"#, false), (#"(?:^|[\s,])(?:"# + p + ")$", true)] {
+                    guard let m = matches(t, pattern) else { continue }
+                    let rest = atEnd ? String(s.dropLast(m[0].count)) : String(s.dropFirst(m[0].count))
+                    // "o trabalho de segunda", "até sexta": part of the sentence, not when to remind.
+                    if atEnd, matches(fold(rest), #"\b(?:d[eoa]s?|ate|until|of|desde|hasta|e|sera)$"#) != nil { continue }
+                    guard take(kind, m, &f, now, c) else { continue }
+                    s = rest.trimmingCharacters(in: CharacterSet(charactersIn: " ,:;"))
+                    cut = true
+                    break
+                }
+                if cut { break }
+            }
+            if !cut { break }
+        }
+        s = s.replacingOccurrences(of: #"^(?:(?:de|d[ao]s?|que|pra|para|to|that|about|of|sobre)\s+)+(?:eu (?:tenho que|preciso|devo)\s+)?"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: CharacterSet(charactersIn: " ,:;."))
+        return (String(s.prefix(1).uppercased() + s.dropFirst()).prefix(200).description, resolve(f, now, c, morning))
+    }
+
+    private static func take(_ kind: Int, _ m: [String], _ f: inout Found, _ now: Date, _ c: Calendar) -> Bool {
+        switch kind {
+        case 0:
+            guard f.offset == nil, f.hour == nil, f.day == nil else { return false }
+            if !m[1].isEmpty { f.offset = 1800; return true }
+            guard let k = number(m[2]), k > 0 else { return false }
+            let u = m[3], unit: Double = u.hasPrefix("m") ? 60 : u.hasPrefix("h") ? 3600 : u.hasPrefix("d") ? 86400 : 604800
+            var v = Double(k) * unit
+            if !m[4].isEmpty { v += Int(m[4]).map { Double($0) * 60 } ?? unit / 2 }
+            guard v <= 400 * 86400 else { return false }
+            f.offset = v
+            return true
+        case 1:
+            guard f.offset == nil, f.hour == nil else { return false }
+            guard var h = Int(m[1].isEmpty ? m[4] : m[1]) else { return false }
+            let minutes = [m[2], m[5], m[6]].first { !$0.isEmpty } ?? ""
+            var mi = Int(minutes) ?? 0
+            if !m[3].isEmpty { mi = m[3] == "meia" ? 30 : m[3] == "quinze" ? 15 : Int(m[3]) ?? 0 }
+            guard h <= 24, mi < 60 else { return false }
+            let period = m[7]
+            let afternoon = ["pm", "p.m"].contains(period) || ["tarde", "noite", "noche", "afternoon", "evening"].contains { period.hasSuffix($0) }
+            if afternoon, h < 12 { h += 12 }
+            if ["am", "a.m"].contains(period) || period.hasSuffix("madrugada"), h == 12 { h = 0 }
+            f.hour = h % 24; f.minute = mi
+            // "às 3" with nothing else could be either; "15h", "3 da tarde" and "03:00" can't.
+            f.bare = period.isEmpty && minutes.isEmpty && h >= 1 && h <= 12 && !m[0].contains("h")
+            return true
+        case 2:
+            guard f.offset == nil, f.hour == nil else { return false }
+            f.hour = m[1].contains("noite") || ["midnight", "medianoche"].contains(m[1]) ? 0 : 12
+            f.minute = m[1].hasSuffix("e meia") ? 30 : 0
+            return true
+        case 3:
+            guard f.offset == nil else { return false }
+            let w = m[1].isEmpty ? "evening" : m[1]
+            let evening = ["noite", "evening", "noche"].contains(w), noon = ["tarde", "afternoon"].contains(w)
+            // "às 8, à noite": which eight it is.
+            if let h = f.hour { if f.bare { if (evening || noon), h < 12 { f.hour = h + 12 }; f.bare = false; return true }; return false }
+            f.hour = evening ? 20 : noon ? 15 : 9; f.minute = 0
+            return true
+        case 5:
+            guard f.repeats == nil, f.offset == nil else { return false }
+            if !m[1].isEmpty { f.repeats = .workdays }
+            else if !m[2].isEmpty { f.repeats = .days(1) }
+            else if !m[3].isEmpty { f.repeats = .weeks(1) }
+            else if !m[4].isEmpty { f.repeats = .months(1) }
+            else if !m[5].isEmpty { f.repeats = .weeks(1); f.weekday = weekdays.first { m[5].hasPrefix($0.0) }?.1 }
+            else if let k = number(m[6]), (1...60).contains(k) { f.repeats = m[7].hasPrefix("d") ? .days(k) : m[7].hasPrefix("s") || m[7].hasPrefix("w") ? .weeks(k) : .months(k) }
+            else { return false }
+            return true
+        default:
+            guard f.offset == nil, f.day == nil else { return false }
+            if !m[1].isEmpty || !m[2].isEmpty { f.day = day(m[1].isEmpty ? m[2] : m[1], now, c); return f.day != nil }
+            let d = [m[3], m[5], m[8]].first { !$0.isEmpty } ?? "", mo = [m[4], m[6], m[9]].first { !$0.isEmpty } ?? ""
+            guard let dd = Int(d), (1...31).contains(dd) else { return false }
+            var parts = c.dateComponents([.year, .month], from: now)
+            var moved = false
+            if !mo.isEmpty {
+                guard let k = Int(mo) ?? months.first(where: { mo.hasPrefix($0.0) })?.1, (1...12).contains(k) else { return false }
+                parts.month = k; moved = true
+            }
+            if let y = Int(m[7]) { parts.year = y < 100 ? 2000 + y : y }
+            parts.day = dd
+            let today = c.startOfDay(for: now)
+            // A day already gone is next month's, or next year's.
+            for _ in 0..<13 {
+                if let date = c.date(from: parts), c.component(.day, from: date) == dd, date >= today { f.day = date; return true }
+                if !m[7].isEmpty { return false }
+                if moved { parts.year = (parts.year ?? 2026) + 1 }
+                else { parts.month = (parts.month ?? 1) + 1; if parts.month! > 12 { parts.month = 1; parts.year = (parts.year ?? 2026) + 1 } }
+            }
+            return false
+        }
+    }
+    private static func day(_ raw: String, _ now: Date, _ c: Calendar) -> Date? {
+        let today = c.startOfDay(for: now)
+        let w = raw.replacingOccurrences(of: #"^(?:n[ao] |on |el )?(?:proxima )?"#, with: "", options: .regularExpression)
+        let ahead: Int
+        switch w {
+        case "hoje", "today", "hoy": ahead = 0
+        case "amanha", "tomorrow", "manana": ahead = 1
+        case "depois de amanha", "day after tomorrow", "pasado manana": ahead = 2
+        default:
+            guard let k = weekdays.first(where: { w.hasPrefix($0.0) })?.1 else { return nil }
+            // On a Monday, "segunda" is the next one.
+            let d = (k - c.component(.weekday, from: now) + 7) % 7
+            ahead = d == 0 ? 7 : d
+        }
+        return c.date(byAdding: .day, value: ahead, to: today)
+    }
+    private static func resolve(_ f: Found, _ now: Date, _ c: Calendar, _ morning: Bool) -> When? {
+        if let o = f.offset {
+            // A number of days keeps the hour of now; minutes are exact.
+            return When(date: now.addingTimeInterval(o), hasTime: true)
+        }
+        let today = c.startOfDay(for: now)
+        /// The days it may first fall on, nearest first.
+        func days() -> [Date] {
+            if let d = f.day { return [d] }
+            return (0..<8).compactMap { c.date(byAdding: .day, value: $0, to: today) }.filter { d in
+                let w = c.component(.weekday, from: d)
+                if let k = f.weekday { return w == k }
+                return f.repeats == .workdays ? (2...6).contains(w) : true
+            }
+        }
+        guard var h = f.hour else {
+            if f.day == nil, f.repeats == nil { return nil }
+            return days().first.map { When(date: $0, hasTime: false, repeats: f.repeats) }
+        }
+        // "às 3" nobody means three in the morning.
+        if f.bare, h <= 6, !morning { h += 12 }
+        func at(_ hour: Int, _ d: Date) -> Date? { c.date(bySettingHour: hour, minute: f.minute, second: 0, of: d) }
+        for base in days() {
+            guard var date = at(h, base) else { continue }
+            // Midnight of a day is when that day ends.
+            if f.hour == 0, f.minute == 0, !f.bare, f.day != nil, let next = c.date(byAdding: .day, value: 1, to: date) { date = next }
+            // Said of today, the hour that is still to come; "todo dia às 8" is eight in the morning.
+            if date <= now, f.bare, h < 12, !morning, f.repeats == nil, let later = at(h + 12, base), later > now { date = later }
+            if date > now { return When(date: date, hasTime: true, repeats: f.repeats) }
+        }
+        return nil
+    }
+}

@@ -17,6 +17,7 @@ import IOKit.pwr_mgt
 import CoreImage
 import ImageIO
 import CryptoKit
+import Speech
 
 // MARK: - Settings & language
 
@@ -102,6 +103,7 @@ final class Settings: ObservableObject {
     }
     @Published var backdrop: Backdrop { didSet { d.set(backdrop.rawValue, forKey: "backdrop") } }
     /// The color of the waves, halo and highlights: nil follows the album.
+    @Published var settingsScene: Scene { didSet { d.set(settingsScene.rawValue, forKey: "settingsScene") } }
     @Published var accentHex: String? { didSet { d.set(accentHex, forKey: "accentHex") } }
     var fixedAccent: Color? { accentHex.flatMap(Color.init(hex:)) }
     /// What the closed notch shows on each side while music plays.
@@ -110,6 +112,48 @@ final class Settings: ObservableObject {
         var id: String { rawValue }
         var title: String { L("slot." + rawValue) }
     }
+    /// Nusy, the little one who lives beside the camera.
+    enum NusyTheme: String, CaseIterable, Identifiable {
+        case dark, light
+        var id: String { rawValue }
+        var title: String { L("nusy." + rawValue) }
+    }
+    enum NusySide: String, CaseIterable, Identifiable {
+        case left, right, auto
+        var id: String { rawValue }
+        var title: String { L("side." + rawValue) }
+    }
+    enum NusyMotion: String, CaseIterable, Identifiable {
+        case off, soft, normal
+        var id: String { rawValue }
+        var title: String { L("nmotion." + rawValue) }
+    }
+    @Published var nusyEnabled: Bool { didSet { d.set(nusyEnabled, forKey: "nusyEnabled"); if !nusyEnabled { NusySound.shared.stop(); NusyAI.shared.forgetConversation() } else if nusySounds { NusySound.shared.prepare() }; NusyWake.shared.update() } }
+    @Published var nusyTheme: NusyTheme { didSet { d.set(nusyTheme.rawValue, forKey: "nusyTheme") } }
+    @Published var nusySide: NusySide { didSet { d.set(nusySide.rawValue, forKey: "nusySide") } }
+    @Published var nusyMotion: NusyMotion { didSet { d.set(nusyMotion.rawValue, forKey: "nusyMotion") } }
+    @Published var nusyFollow: Bool { didSet { d.set(nusyFollow, forKey: "nusyFollow") } }
+    /// In the notch, or a little pill you can put anywhere on the screen.
+    enum NusyPlace: String, CaseIterable, Identifiable {
+        case notch, floating
+        var id: String { rawValue }
+        var title: String { L("nplace." + rawValue) }
+    }
+    @Published var nusyPlace: NusyPlace { didSet { d.set(nusyPlace.rawValue, forKey: "nusyPlace") } }
+    /// A click on Nusy opens the command bar.
+    @Published var nusyClick: Bool { didSet { d.set(nusyClick, forKey: "nusyClick") } }
+    /// Says "Nusy" and it listens: keeps the microphone on, so it's off until turned on.
+    /// After an answer, a moment to go on without saying the name.
+    @Published var nusyFollowUp: Bool { didSet { d.set(nusyFollowUp, forKey: "nusyFollowUp"); if !nusyFollowUp { NusySimpleWake.shared.stopFollowing() } } }
+    /// Hear the name only while the Mac is plugged in.
+    /// Learn by itself how the recognizer writes the person's call, when it misses it and then hears it.
+    @Published var nusyAutoLearn: Bool { didSet { d.set(nusyAutoLearn, forKey: "nusyAutoLearn") } }
+    @Published var nusyWakeOnPower: Bool { didSet { d.set(nusyWakeOnPower, forKey: "nusyWakeOnPower"); NusyWake.shared.update() } }
+    @Published var nusyWake: Bool { didSet { d.set(nusyWake, forKey: "nusyWake"); NusyWake.shared.update() } }
+    @Published var nusySounds: Bool { didSet { d.set(nusySounds, forKey: "nusySounds"); if nusySounds && nusyEnabled { NusySound.shared.prepare() } else { NusySound.shared.stop() } } }
+    @Published var nusySoundVolume: Double { didSet { d.set(nusySoundVolume, forKey: "nusySoundVolume"); if nusySoundVolume <= 0 { NusySound.shared.stop() } } }
+    @Published var nusyWeatherCity: String { didSet { d.set(nusyWeatherCity, forKey: "nusyWeatherCity") } }
+    var nusyInNotch: Bool { nusyEnabled && nusyPlace == .notch }
     @Published var closedLeft: ClosedSlot { didSet { d.set(closedLeft.rawValue, forKey: "closedLeft") } }
     @Published var closedRight: ClosedSlot { didSet { d.set(closedRight.rawValue, forKey: "closedRight") } }
     /// How round the open notch's bottom corners are, 0.4 ... 1.5.
@@ -160,6 +204,13 @@ final class Settings: ObservableObject {
     static let openKeyChanged = Notification.Name("NotchUser.openKeySettingChanged")
     /// Favorite sites, apps and Shortcuts, plus quick buttons, at the bottom of the open notch.
     @Published var launcherEnabled: Bool { didSet { d.set(launcherEnabled, forKey: "launcherEnabled") } }
+    /// ⌃⌥K opens the command bar.
+    @Published var commandBarEnabled: Bool {
+        didSet {
+            d.set(commandBarEnabled, forKey: "commandBarEnabled")
+            NotificationCenter.default.post(name: Self.openKeyChanged, object: nil)
+        }
+    }
     /// Pause the music (and mute the mic) when the lid is lowered.
     @Published var lidPauseEnabled: Bool {
         didSet {
@@ -236,6 +287,7 @@ final class Settings: ObservableObject {
         batteryEnabled = d.object(forKey: "batteryEnabled") as? Bool ?? true
         openKeyEnabled = d.bool(forKey: "openKeyEnabled")
         launcherEnabled = d.object(forKey: "launcherEnabled") as? Bool ?? true
+        commandBarEnabled = d.object(forKey: "commandBarEnabled") as? Bool ?? true
         lidPauseEnabled = d.bool(forKey: "lidPauseEnabled")
         lidThreshold = d.object(forKey: "lidThreshold") as? Double ?? 40
         hapticsEnabled = d.object(forKey: "hapticsEnabled") as? Bool ?? true
@@ -246,6 +298,25 @@ final class Settings: ObservableObject {
         checkUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
         backdrop = Backdrop(rawValue: d.string(forKey: "backdrop") ?? "") ?? .album
         accentHex = d.string(forKey: "accentHex")
+        // The earlier mascot lived in a side slot: whoever had it on gets Nusy on that side.
+        let hadMascot = (left: d.string(forKey: "closedLeft") == "mascot", right: d.string(forKey: "closedRight") == "mascot")
+        nusyEnabled = d.object(forKey: "nusyEnabled") as? Bool ?? (hadMascot.left || hadMascot.right)
+        nusyTheme = NusyTheme(rawValue: d.string(forKey: "nusyTheme") ?? "") ?? .dark
+        nusySide = NusySide(rawValue: d.string(forKey: "nusySide") ?? "") ?? (hadMascot.left ? .left : hadMascot.right ? .right : .auto)
+        nusyMotion = NusyMotion(rawValue: d.string(forKey: "nusyMotion") ?? "") ?? .soft
+        nusyFollow = d.object(forKey: "nusyFollow") as? Bool ?? true
+        nusyPlace = NusyPlace(rawValue: d.string(forKey: "nusyPlace") ?? "") ?? .notch
+        nusyClick = d.object(forKey: "nusyClick") as? Bool ?? true
+        nusyWake = d.bool(forKey: "nusyWake")
+        nusyWakeOnPower = d.bool(forKey: "nusyWakeOnPower")
+        nusyAutoLearn = d.object(forKey: "nusyAutoLearn") as? Bool ?? true
+        settingsScene = Scene(rawValue: d.string(forKey: "settingsScene") ?? "") ?? .aurora
+        nusyFollowUp = d.object(forKey: "nusyFollowUp") as? Bool ?? true
+        nusyWeatherCity = d.string(forKey: "nusyWeatherCity") ?? ""
+        nusySounds = d.object(forKey: "nusySounds") as? Bool ?? true
+        let savedSoundVolume = d.object(forKey: "nusySoundVolume") as? Double ?? 0.35
+        nusySoundVolume = savedSoundVolume.isFinite ? min(1, max(0, savedSoundVolume)) : 0.35
+        DispatchQueue.main.async { CommandReader.refresh() }
         closedLeft = ClosedSlot(rawValue: d.string(forKey: "closedLeft") ?? "") ?? .cover
         closedRight = ClosedSlot(rawValue: d.string(forKey: "closedRight") ?? "") ?? .wave
         roundness = d.object(forKey: "roundness") as? Double ?? 1
@@ -335,6 +406,390 @@ enum Strings {
         "clear": ["en": "Clear", "pt": "Limpar", "es": "Borrar"],
         "runShortcut": ["en": "Run “%@”", "pt": "Rodar “%@”", "es": "Ejecutar “%@”"],
         "shareShelf": ["en": "AirDrop or share", "pt": "AirDrop ou compartilhar", "es": "AirDrop o compartir"],
+        "addonCommand": ["en": "Command bar (⌃⌥K)", "pt": "Barra de comandos (⌃⌥K)", "es": "Barra de comandos (⌃⌥K)"],
+        "addonCommandHint": ["en": "Type or say what you want: “open spotify”, “timer 10 min”, “next”, “note call John”. ⌃⌥K twice to speak.",
+                             "pt": "Digite ou fale o que quer: “abre spotify”, “timer 10 min”, “próxima”, “nota ligar pro João”. ⌃⌥K duas vezes para falar.",
+                             "es": "Escribe o di lo que quieras: “abre spotify”, “timer 10 min”, “siguiente”, “nota llamar a Juan”. ⌃⌥K dos veces para hablar."],
+        "nusyOn": ["en": "Nusy, the little one in the notch", "pt": "Nusy, o pequeno do notch", "es": "Nusy, el pequeño del notch"],
+        "nusyHint": ["en": "Two eyes that live beside the camera: they blink, glance around, follow your cursor a little and rest when you're away. Nusy steps aside for music, timers and agents.",
+                     "pt": "Dois olhos que moram ao lado da câmera: piscam, olham em volta, acompanham um pouco o cursor e descansam quando você se afasta. O Nusy dá lugar à música, aos timers e aos agentes.",
+                     "es": "Dos ojos que viven junto a la cámara: parpadean, miran alrededor, siguen un poco el cursor y descansan cuando te alejas. Nusy deja sitio a la música, los temporizadores y los agentes."],
+        "nusyWake": ["en": "Listen for “Ei, Nusy”", "pt": "Ouvir quando chamo “Ei, Nusy”", "es": "Escuchar cuando digo “Ei, Nusy”"],
+        "hearState_off": ["en": "Listening off", "pt": "Escuta desligada", "es": "Escucha desactivada"],
+        "aiAsk": ["en": "Ask Nusy", "pt": "Perguntar à Nusy", "es": "Preguntar a Nusy"],
+        "aiThinking": ["en": "Let me think…", "pt": "Estou pensando…", "es": "Déjame pensar…"],
+        "aiUnavailable": ["en": "Local AI is unavailable. Direct commands still work.", "pt": "A IA local não está disponível. Os comandos diretos continuam funcionando.", "es": "La IA local no está disponible. Los comandos directos siguen funcionando."],
+        "aiTryAgain": ["en": "I couldn’t interpret that. Could you say it another way?", "pt": "Não consegui interpretar esse pedido. Pode dizer de outro jeito?", "es": "No pude interpretar eso. ¿Puedes decirlo de otra forma?"],
+        "aiTimeout": ["en": "That took too long. Could you try again?", "pt": "Esse pedido demorou demais. Pode tentar de novo?", "es": "Eso tardó demasiado. ¿Puedes intentarlo de nuevo?"],
+        "aiMathClarify": ["en": "Could you say the calculation with numbers, for example: 12 times 8?", "pt": "Pode dizer a conta com números, por exemplo: 12 vezes 8?", "es": "¿Puedes decir la cuenta con números, por ejemplo: 12 por 8?"],
+        "aiClarify": ["en": "Which app or action did you mean?", "pt": "Pode dizer qual app ou o que você quer fazer?", "es": "¿Qué app o acción querías?"],
+        "filesTerminal": ["en": "What's running", "pt": "O que está rodando", "es": "Qué se está ejecutando"],
+        "filesTerminalIdle": ["en": "Nothing I follow is running now.", "pt": "Nada rodando que eu acompanhe agora.", "es": "Nada en marcha que yo siga ahora."],
+        "filesTerminalNow": ["en": "Following %d now", "pt": "Acompanhando %d agora", "es": "Siguiendo %d ahora"],
+        "filesOpenFolder": ["en": "Open folder %@", "pt": "Abrir a pasta %@", "es": "Abrir la carpeta %@"],
+        "filesNoFolder": ["en": "I couldn't find the folder %@.", "pt": "Não achei a pasta %@.", "es": "No encontré la carpeta %@."],
+        "filesBring": ["en": "Bring %@ to the shelf", "pt": "Trazer %@ pra prateleira", "es": "Traer %@ a la bandeja"],
+        "filesLooking": ["en": "Looking for %@…", "pt": "Procurando %@…", "es": "Buscando %@…"],
+        "source": ["en": "Source:", "pt": "Fonte:", "es": "Fuente:"],
+        "sources": ["en": "Sources:", "pt": "Fontes:", "es": "Fuentes:"],
+        "menuNow": ["en": "Do now", "pt": "Fazer agora", "es": "Hacer ahora"],
+        "menuInside": ["en": "In the notch", "pt": "No notch", "es": "En el notch"],
+        "menuPersonal": ["en": "Make it yours", "pt": "Deixar do seu jeito", "es": "A tu manera"],
+        "menuShelf": ["en": "Files on the shelf (%ld)", "pt": "Arquivos na prateleira (%ld)", "es": "Archivos en la bandeja (%ld)"],
+        "menuMore": ["en": "and %ld more", "pt": "e mais %ld", "es": "y %ld más"],
+        "menuShuffle": ["en": "Shuffle", "pt": "Aleatório", "es": "Aleatorio"],
+        "menuNusyPlace": ["en": "Where Nusy stays", "pt": "Onde a Nusy fica", "es": "Dónde está Nusy"],
+        "menuNusyHidden": ["en": "Hidden", "pt": "Escondida", "es": "Oculta"],
+        "menuNusyColor": ["en": "Color", "pt": "Cor", "es": "Color"],
+        "menuBehaviorNote": ["en": "Opening, pages, screens", "pt": "Abertura, páginas, telas", "es": "Apertura, páginas, pantallas"],
+        "menuAddonsNote": ["en": "%ld of %ld on", "pt": "%ld de %ld ligados", "es": "%ld de %ld activos"],
+        "agendaTooOften": ["en": "Mac reminders can't repeat by hours or minutes. I can do every day, week or month.", "pt": "Os lembretes do Mac não repetem por horas ou minutos. Posso fazer todo dia, semana ou mês.", "es": "Los recordatorios del Mac no se repiten por horas o minutos. Puedo cada día, semana o mes."],
+        "agendaEveryDay": ["en": "every day", "pt": "todo dia", "es": "cada día"],
+        "agendaEveryWeek": ["en": "every week", "pt": "toda semana", "es": "cada semana"],
+        "agendaEveryMonth": ["en": "every month", "pt": "todo mês", "es": "cada mes"],
+        "agendaWorkdays": ["en": "Monday to Friday", "pt": "de segunda a sexta", "es": "de lunes a viernes"],
+        "agendaEveryDays": ["en": "every %ld days", "pt": "a cada %ld dias", "es": "cada %ld días"],
+        "agendaEveryWeeks": ["en": "every %ld weeks", "pt": "a cada %ld semanas", "es": "cada %ld semanas"],
+        "agendaEveryMonths": ["en": "every %ld months", "pt": "a cada %ld meses", "es": "cada %ld meses"],
+        "cmd.stopAll": ["en": "Stop", "pt": "Parar", "es": "Parar"],
+        "agendaReminder": ["en": "Reminder", "pt": "Lembrete", "es": "Recordatorio"],
+        "agendaRemind": ["en": "Remind: %@", "pt": "Lembrar: %@", "es": "Recordar: %@"],
+        "agendaRemindAt": ["en": "I'll remind you: %@", "pt": "Te lembro: %@", "es": "Te lo recuerdo: %@"],
+        "agendaRemindKept": ["en": "Kept in Reminders, with no time", "pt": "Guardado nos Lembretes, sem horário", "es": "Guardado en Recordatorios, sin hora"],
+        "agendaEvent": ["en": "Add to calendar: %@", "pt": "Pôr na agenda: %@", "es": "Añadir a la agenda: %@"],
+        "agendaEventAt": ["en": "In your calendar: %@", "pt": "Na sua agenda: %@", "es": "En tu agenda: %@"],
+        "agendaRead": ["en": "See your calendar", "pt": "Ver sua agenda", "es": "Ver tu agenda"],
+        "agendaReminders": ["en": "See your reminders", "pt": "Ver seus lembretes", "es": "Ver tus recordatorios"],
+        "agendaLooking": ["en": "One moment…", "pt": "Um instante…", "es": "Un momento…"],
+        "agendaFailed": ["en": "I couldn't do that in Reminders or Calendar.", "pt": "Não consegui fazer isso nos Lembretes ou na Agenda.", "es": "No pude hacerlo en Recordatorios o Calendario."],
+        "agendaNoNext": ["en": "Nothing coming up in the next 30 days", "pt": "Nada marcado nos próximos 30 dias", "es": "Nada en los próximos 30 días"],
+        "agendaNoReminders": ["en": "No reminders left", "pt": "Nenhum lembrete pendente", "es": "No quedan recordatorios"],
+        "agendaRemindersTitle": ["en": "Reminders left: %ld", "pt": "Lembretes pendentes: %ld", "es": "Recordatorios pendientes: %ld"],
+        "agendaNeedsReminders": ["en": "I need your permission for Reminders.", "pt": "Preciso da sua permissão para os Lembretes.", "es": "Necesito tu permiso para Recordatorios."],
+        "agendaNeedsCalendar": ["en": "I need your permission for Calendar.", "pt": "Preciso da sua permissão para a Agenda.", "es": "Necesito tu permiso para Calendario."],
+        "agendaUndone": ["en": "Taken back", "pt": "Desfeito", "es": "Deshecho"],
+        "agendaWeek": ["en": "the next 7 days", "pt": "próximos 7 dias", "es": "los próximos 7 días"],
+        "agendaFree": ["en": "Nothing on: %@", "pt": "Nada marcado: %@", "es": "Nada: %@"],
+        "agendaAllDay": ["en": "all day", "pt": "dia todo", "es": "todo el día"],
+        "agendaTitle": ["en": "%@: %ld on", "pt": "%@: %ld na agenda", "es": "%@: %ld en la agenda"],
+        "agendaToday": ["en": "today", "pt": "hoje", "es": "hoy"],
+        "agendaTomorrow": ["en": "tomorrow", "pt": "amanhã", "es": "mañana"],
+        "severalDoing": ["en": "%ld things, one at a time…", "pt": "%ld coisas, uma de cada vez…", "es": "%ld cosas, una a la vez…"],
+        "severalPartly": ["en": "I couldn't do:", "pt": "Não consegui:", "es": "No pude:"],
+        "routineSave": ["en": "Save routine: %@", "pt": "Salvar rotina: %@", "es": "Guardar rutina: %@"],
+        "routineSaved": ["en": "Routine “%@” saved", "pt": "Rotina “%@” salva", "es": "Rutina “%@” guardada"],
+        "routineRenewed": ["en": "Routine “%@” updated", "pt": "Rotina “%@” atualizada", "es": "Rutina “%@” actualizada"],
+        "routineCall": ["en": "Just say “%@ mode”.", "pt": "É só dizer “modo %@”.", "es": "Solo di “modo %@”."],
+        "routineBadStep": ["en": "I don't know how to do “%@” in a routine.", "pt": "Não sei fazer “%@” numa rotina.", "es": "No sé hacer “%@” en una rutina."],
+        "routineStepHint": ["en": "Each step is a direct request, like “open Safari”.", "pt": "Cada passo é um pedido direto, como “abre o Safari”.", "es": "Cada paso es una orden directa, como “abre Safari”."],
+        "routineFull": ["en": "There are already 20 routines.", "pt": "Já existem 20 rotinas.", "es": "Ya hay 20 rutinas."],
+        "routineList": ["en": "Your routines", "pt": "Suas rotinas", "es": "Tus rutinas"],
+        "routineNone": ["en": "No routines yet", "pt": "Nenhuma rotina ainda", "es": "Aún no hay rutinas"],
+        "routineExample": ["en": "Say: “create routine study: open Notion, timer 25 min”.", "pt": "Diga: “cria a rotina estudo: abre o Notion, timer 25 min”.", "es": "Di: “crea la rutina estudio: abre Notion, timer 25 min”."],
+        "routineRemove": ["en": "Delete routine: %@", "pt": "Apagar rotina: %@", "es": "Borrar rutina: %@"],
+        "routineRemoved": ["en": "Routine “%@” deleted", "pt": "Rotina “%@” apagada", "es": "Rutina “%@” borrada"],
+        "routineRun": ["en": "Routine: %@", "pt": "Rotina: %@", "es": "Rutina: %@"],
+        "routineRunning": ["en": "Getting “%@” ready…", "pt": "Preparando “%@”…", "es": "Preparando “%@”…"],
+        "routineDone": ["en": "All set: %@", "pt": "Tudo pronto: %@", "es": "Todo listo: %@"],
+        "routinePartly": ["en": "“%@” was done, except:", "pt": "“%@” feita, menos:", "es": "“%@” hecha, salvo:"],
+        "axClose": ["en": "Close", "pt": "Fechar", "es": "Cerrar"],
+        "axMirror": ["en": "Mirror", "pt": "Espelho", "es": "Espejo"],
+        "actConfirm": ["en": "Confirm", "pt": "Confirmar", "es": "Confirmar"],
+        "actCancel": ["en": "Cancel", "pt": "Cancelar", "es": "Cancelar"],
+        "actUndo": ["en": "Undo", "pt": "Desfazer", "es": "Deshacer"],
+        "actOthers": ["en": "Bring the others", "pt": "Trazer os outros", "es": "Traer los otros"],
+        "actAll": ["en": "Bring them", "pt": "Trazer", "es": "Traer"],
+        "stillListening": ["en": "Still listening: go on without saying Nusy", "pt": "Ainda ouvindo: pode continuar sem dizer Nusy", "es": "Sigo escuchando: puedes seguir sin decir Nusy"],
+        "menuOpen": ["en": "Menu", "pt": "Menu", "es": "Menú"],
+        "bubbleClose": ["en": "Click to close", "pt": "Clique para fechar", "es": "Haz clic para cerrar"],
+        "likeSong": ["en": "Like", "pt": "Curtir", "es": "Me gusta"],
+        "unlikeSong": ["en": "Remove from liked", "pt": "Descurtir", "es": "Quitar de me gusta"],
+        "shuffleOn": ["en": "Turn shuffle on", "pt": "Ativar aleatório", "es": "Activar aleatorio"],
+        "shuffleOff": ["en": "Turn shuffle off", "pt": "Desativar aleatório", "es": "Desactivar aleatorio"],
+        "repeatOn": ["en": "Repeat", "pt": "Repetir", "es": "Repetir"],
+        "repeatOne": ["en": "Repeat this song", "pt": "Repetir esta música", "es": "Repetir esta canción"],
+        "repeatOff": ["en": "Stop repeating", "pt": "Parar de repetir", "es": "Dejar de repetir"],
+        "spotifyLikeSent": ["en": "Like sent to Spotify.", "pt": "Curtida enviada ao Spotify.", "es": "Me gusta enviado a Spotify."],
+        "spotifyClosed": ["en": "Spotify is minimized. Leave its window open behind the others to like.", "pt": "O Spotify está minimizado. Deixe a janela aberta atrás das outras para curtir.", "es": "Spotify está minimizado. Deja su ventana abierta detrás de las otras."],
+        "spotifyNeedsAccess": ["en": "Allow NotchUser in System Settings → Privacy → Accessibility and try again.", "pt": "Permita o NotchUser em Ajustes do Sistema → Privacidade → Acessibilidade e tente de novo.", "es": "Permite NotchUser en Ajustes del Sistema → Privacidad → Accesibilidad e inténtalo de nuevo."],
+        "spotifyBlocked": ["en": "Spotify doesn't allow this in the current queue", "pt": "O Spotify não permite isso nesta fila", "es": "Spotify no lo permite en esta cola"],
+        "spotifyConnectFirst": ["en": "To unlike, connect Spotify in Settings → Add-ons.", "pt": "Para descurtir, conecte o Spotify em Ajustes → Complementos.", "es": "Para quitarlo, conecta Spotify en Ajustes → Complementos."],
+        "spotifyNoDevice": ["en": "Spotify isn't playing on any device now. Press play and try again.", "pt": "O Spotify não está tocando em nenhum aparelho agora. Dê play e tente de novo.", "es": "Spotify no está sonando en ningún dispositivo. Dale a reproducir e inténtalo de nuevo."],
+        "spotifyIgnored": ["en": "Spotify didn't accept it in this queue.", "pt": "O Spotify não aceitou isso nesta fila.", "es": "Spotify no lo aceptó en esta cola."],
+        "playerIgnored": ["en": "The player didn't accept that now.", "pt": "O player não aceitou isso agora.", "es": "El reproductor no lo aceptó ahora."],
+        "spotifyExpired": ["en": "Spotify asked to sign in again.", "pt": "O Spotify pediu para entrar de novo.", "es": "Spotify pidió iniciar sesión de nuevo."],
+        "spotifyDenied": ["en": "Spotify refused. Check that the app's owner is Premium and your account is in its user list.", "pt": "O Spotify recusou. Veja se o dono do app é Premium e se sua conta está na lista de usuários dele.", "es": "Spotify lo rechazó. Comprueba que el dueño de la app sea Premium y que tu cuenta esté en su lista."],
+        "spotifyLikeFailed": ["en": "Spotify didn't answer as expected. Try again.", "pt": "O Spotify não respondeu como esperado. Tente de novo.", "es": "Spotify no respondió como se esperaba. Inténtalo de nuevo."],
+        "spotifyBadID": ["en": "The Client ID has 32 letters (a–f) and numbers.", "pt": "O Client ID tem 32 letras (a–f) e números.", "es": "El Client ID tiene 32 letras (a–f) y números."],
+        "spotifyWaiting": ["en": "Waiting for you to allow it in the browser…", "pt": "Esperando você permitir no navegador…", "es": "Esperando que lo permitas en el navegador…"],
+        "spotifyBack": ["en": "Done. You can close this tab.", "pt": "Pronto. Pode fechar esta aba.", "es": "Listo. Puedes cerrar esta pestaña."],
+        "filesOrganize": ["en": "Tidy %@ (shows first)", "pt": "Organizar %@ (mostra antes)", "es": "Ordenar %@ (muestra antes)"],
+        "filesOrganizePlan": ["en": "%@: %ld files into folders", "pt": "%@: %ld arquivos para pastas", "es": "%@: %ld archivos a carpetas"],
+        "filesDuplicates": ["en": "Find duplicates in %@", "pt": "Achar repetidos em %@", "es": "Buscar duplicados en %@"],
+        "filesDuplicatesPlan": ["en": "%ld repeated copies (%@) in %@. One of each stays; these go to the Trash:", "pt": "%ld cópias repetidas (%@) em %@. Fica uma de cada; estas vão para o Lixo:", "es": "%ld copias repetidas (%@) en %@. Queda una de cada; estas van a la Papelera:"],
+        "filesDuplicatesNone": ["en": "No repeated files in %@.", "pt": "Nenhum arquivo repetido em %@.", "es": "Ningún archivo repetido en %@."],
+        "filesTrash": ["en": "To the Trash: %@", "pt": "Para o Lixo: %@", "es": "A la Papelera: %@"],
+        "filesTrashPlan": ["en": "%ld files (%@) to the Trash:", "pt": "%ld arquivos (%@) para o Lixo:", "es": "%ld archivos (%@) a la Papelera:"],
+        "filesTrashed": ["en": "In the Trash: %ld files. Nothing was deleted for good.", "pt": "No Lixo: %ld arquivos. Nada foi apagado de vez.", "es": "En la Papelera: %ld archivos. Nada se borró del todo."],
+        "filesTrashLeft": ["en": "%ld stayed where they were.", "pt": "%ld ficaram onde estavam.", "es": "%ld se quedaron donde estaban."],
+        "filesTrashMany": ["en": "That's more than 200 files. Say a smaller part of “%@”.", "pt": "São mais de 200 arquivos. Diga uma parte menor de “%@”.", "es": "Son más de 200 archivos. Di una parte menor de “%@”."],
+        "filesTrashBack": ["en": "I couldn't take them out of the Trash: it was emptied, or macOS didn't allow it. If they're still there, right-click and choose Put Back.", "pt": "Não consegui tirar do Lixo: foi esvaziado ou o macOS não deixou. Se ainda estiver lá, clique com o botão direito e escolha Devolver.", "es": "No pude sacarlos de la Papelera: se vació o macOS no lo permitió. Si siguen allí, clic derecho y Volver a poner."],
+        "filesOrganizeAsk": ["en": "Or say “confirm”. It can be undone.", "pt": "Ou diga “confirma”. Dá para desfazer.", "es": "O di “confirmar”. Se puede deshacer."],
+        "filesOrganizeNothing": ["en": "Nothing to tidy in %@.", "pt": "Nada para organizar em %@.", "es": "Nada que ordenar en %@."],
+        "filesOrganizeProject": ["en": "“%@” looks like a project: moving its files could break it, so I left it alone.", "pt": "“%@” parece um projeto: mover os arquivos poderia quebrá-lo, então não mexi.", "es": "“%@” parece un proyecto: mover sus archivos podría romperlo, así que no lo toqué."],
+        "filesOrganizeDenied": ["en": "I have no access to “%@”. macOS may have asked: allow it and try again.", "pt": "Não tenho acesso a “%@”. O macOS pode ter pedido: permita e tente de novo.", "es": "No tengo acceso a “%@”. macOS puede haberlo pedido: permítelo e inténtalo de nuevo."],
+        "filesOrganizeDo": ["en": "Move the files", "pt": "Mover os arquivos", "es": "Mover los archivos"],
+        "filesOrganizing": ["en": "Tidying…", "pt": "Organizando…", "es": "Ordenando…"],
+        "filesOrganized": ["en": "Done: %ld files in place.", "pt": "Pronto: %ld arquivos no lugar.", "es": "Listo: %ld archivos en su sitio."],
+        "filesOrganizeLeft": ["en": "%ld stayed: the name was taken or the file is in use.", "pt": "%ld ficaram: nome já usado ou arquivo ocupado.", "es": "%ld quedaron: nombre ocupado o archivo en uso."],
+        "filesOrganizeFailed": ["en": "Nothing was moved.", "pt": "Nada foi movido.", "es": "No se movió nada."],
+        "filesOrganizeUndoHint": ["en": "To go back later: “undo”.", "pt": "Para voltar depois: “desfaz”.", "es": "Para volver después: “deshacer”."],
+        "filesUndo": ["en": "Undo the tidying", "pt": "Desfazer a organização", "es": "Deshacer el orden"],
+        "filesUndoing": ["en": "Putting it back…", "pt": "Devolvendo…", "es": "Devolviendo…"],
+        "filesUndone": ["en": "%ld of %ld files are back where they were.", "pt": "%ld de %ld arquivos voltaram ao lugar.", "es": "%ld de %ld archivos volvieron a su sitio."],
+        "filesOpen": ["en": "Open %@", "pt": "Abrir %@", "es": "Abrir %@"],
+        "filesOthers": ["en": "Bring the others", "pt": "Trazer os outros", "es": "Traer los otros"],
+        "filesInside": ["en": "Not by name, but it's written in:", "pt": "Pelo nome não achei, mas aparece escrito em:", "es": "Por el nombre no, pero aparece escrito en:"],
+        "filesInsideAsk": ["en": "Say “bring all” to put them on the shelf.", "pt": "Peça “traz todos” para pôr na prateleira.", "es": "Pide “trae todos” para ponerlos en la bandeja."],
+        "filesMore": ["en": "Also: %@. Say “the others”.", "pt": "Tem também: %@. Peça “traz os outros”.", "es": "También: %@. Pide “trae los otros”."],
+        "filesMove": ["en": "Move %@ to %@", "pt": "Mover %@ para %@", "es": "Mover %@ a %@"],
+        "filesMovePlan": ["en": "Move %ld to %@", "pt": "Mover %ld para %@", "es": "Mover %ld a %@"],
+        "filesRename": ["en": "Rename %@ to %@", "pt": "Renomear %@ para %@", "es": "Renombrar %@ a %@"],
+        "filesRenamePlan": ["en": "Rename: %@", "pt": "Renomear: %@", "es": "Renombrar: %@"],
+        "filesCreate": ["en": "Create folder %@", "pt": "Criar pasta %@", "es": "Crear carpeta %@"],
+        "filesCreating": ["en": "Creating %@…", "pt": "Criando %@…", "es": "Creando %@…"],
+        "filesCreated": ["en": "Folders created: %ld", "pt": "Pastas criadas: %ld", "es": "Carpetas creadas: %ld"],
+        "filesUncreated": ["en": "%ld of %ld new folders removed (the ones still empty).", "pt": "%ld de %ld pastas novas removidas (as que seguiam vazias).", "es": "%ld de %ld carpetas nuevas quitadas (las vacías)."],
+        "filesNewFolders": ["en": "New: %@", "pt": "Novas: %@", "es": "Nuevas: %@"],
+        "filesAndMore": ["en": " and %ld more", "pt": " e mais %ld", "es": " y %ld más"],
+        "filesBadName": ["en": "I can't use “%@” as a folder there.", "pt": "Não consigo usar “%@” como pasta ali.", "es": "No puedo usar “%@” como carpeta ahí."],
+        "filesTaken": ["en": "“%@” already exists there.", "pt": "“%@” já existe ali.", "es": "“%@” ya existe ahí."],
+        "filesWhich": ["en": "From which folder? Say, for example, “move the PDFs from Downloads to…”.", "pt": "De qual pasta? Diga, por exemplo, “move os PDFs de Downloads para…”.", "es": "¿De qué carpeta? Di, por ejemplo, “mueve los PDF de Descargas a…”."],
+        "filesLarge": ["en": "Largest files", "pt": "Maiores arquivos", "es": "Archivos más grandes"],
+        "filesLargeTitle": ["en": "Taking the most space:", "pt": "O que mais ocupa espaço:", "es": "Lo que más ocupa:"],
+        "filesLargeNone": ["en": "No file over 200 MB there.", "pt": "Nenhum arquivo acima de 200 MB ali.", "es": "Ningún archivo de más de 200 MB ahí."],
+        "filesList": ["en": "What's in %@", "pt": "O que tem em %@", "es": "Qué hay en %@"],
+        "filesListTitle": ["en": "%@: %ld items", "pt": "%@: %ld itens", "es": "%@: %ld elementos"],
+        "filesListFolders": ["en": "Folders (%ld): %@", "pt": "Pastas (%ld): %@", "es": "Carpetas (%ld): %@"],
+        "filesNone": ["en": "I couldn't find “%@” on this Mac.", "pt": "Não achei “%@” neste Mac.", "es": "No encontré “%@” en este Mac."],
+        "filesNoneHint": ["en": "Try another part of the name, or say the folder.", "pt": "Tente outro pedaço do nome ou diga a pasta.", "es": "Prueba otra parte del nombre o di la carpeta."],
+        "filesNoShelf": ["en": "The shelf isn't available now.", "pt": "A prateleira não está disponível agora.", "es": "La bandeja no está disponible ahora."],
+        "filesBrought": ["en": "On the shelf (%d):", "pt": "Está na prateleira (%d):", "es": "En la bandeja (%d):"],
+        "aiStatus_needsKey": ["en": "Paste your API key to use it", "pt": "Cole sua chave de API para usar", "es": "Pega tu clave de API para usarla"],
+        "cloudBadKey": ["en": "The API key wasn't accepted. Check Settings → Nusy → Services.", "pt": "A chave de API não foi aceita. Confira em Ajustes → Nusy → Serviços.", "es": "No se aceptó la clave de API. Revisa Ajustes → Nusy → Servicios."],
+        "cloudNoCredit": ["en": "Your API account is out of credit or has a billing issue.", "pt": "Sua conta de API está sem crédito ou com pagamento pendente.", "es": "Tu cuenta de API no tiene crédito o tiene un pago pendiente."],
+        "cloudBusy": ["en": "The provider is limiting requests. Try again shortly.", "pt": "O provedor limitou os pedidos. Tente daqui a pouco.", "es": "El proveedor limitó las peticiones. Prueba en un rato."],
+        "cloudModel": ["en": "The chosen model isn't available to your account.", "pt": "O modelo escolhido não está disponível na sua conta.", "es": "El modelo elegido no está disponible en tu cuenta."],
+        "cloudServer": ["en": "The provider is having trouble now.", "pt": "O provedor está com problema agora.", "es": "El proveedor tiene problemas ahora."],
+        "cloudOffline": ["en": "No internet to reach the AI. Direct commands still work.", "pt": "Sem internet para falar com a IA. Os comandos diretos continuam funcionando.", "es": "Sin internet para usar la IA. Los comandos directos siguen funcionando."],
+        "cloudRefused": ["en": "The model declined this request.", "pt": "O modelo não quis responder a esse pedido.", "es": "El modelo no quiso responder a esta petición."],
+        "cloudLimit": ["en": "You reached today's request limit. Change it in Settings → Nusy → Services.", "pt": "Chegou no seu limite de pedidos de hoje. Mude em Ajustes → Nusy → Serviços.", "es": "Llegaste al límite de hoy. Cámbialo en Ajustes → Nusy → Servicios."],
+        "cloudOK": ["en": "Connection and model working.", "pt": "Conexão e modelo funcionando.", "es": "Conexión y modelo funcionando."],
+        "aiStatus_available": ["en": "Local AI is ready", "pt": "IA local pronta", "es": "IA local lista"],
+        "ollamaOffline": ["pt":"O Ollama está desligado. Abra o Ollama ou execute ollama serve.", "en":"Start Ollama or run ollama serve.", "es":"Abre Ollama o ejecuta ollama serve."],
+        "ollamaMissing": ["pt":"Modelo ausente no Ollama. Execute ollama pull llama3.2:3b.", "en":"Model missing. Run ollama pull llama3.2:3b.", "es":"Falta el modelo. Ejecuta ollama pull llama3.2:3b."],
+        "ollamaReady": ["pt":"Llama 3.2 3B disponível neste Mac.", "en":"Llama 3.2 3B available on this Mac.", "es":"Llama 3.2 3B disponible en este Mac."],
+        "ollamaChecking": ["pt":"Verificando o Ollama…", "en":"Checking Ollama…", "es":"Verificando Ollama…"],
+        "aiStatus_off": ["en": "Local AI is off", "pt": "IA local desativada", "es": "IA local desactivada"],
+        "aiStatus_olderSystem": ["en": "Requires macOS 26 or later", "pt": "Requer macOS 26 ou posterior", "es": "Requiere macOS 26 o posterior"],
+        "aiStatus_incompatible": ["en": "This Mac does not support the local model", "pt": "Este Mac não é compatível com o modelo local", "es": "Este Mac no es compatible con el modelo local"],
+        "aiStatus_notEnabled": ["en": "Enable Apple Intelligence in System Settings", "pt": "Ative o Apple Intelligence nos Ajustes do Sistema", "es": "Activa Apple Intelligence en Ajustes del Sistema"],
+        "aiStatus_downloading": ["en": "Apple’s model is not ready yet", "pt": "O modelo da Apple ainda não está pronto", "es": "El modelo de Apple aún no está listo"],
+        "aiStatus_unsupportedLanguage": ["en": "This language is unavailable for the local model", "pt": "Este idioma não está disponível no modelo local", "es": "Este idioma no está disponible en el modelo local"],
+        "hearState_starting": ["en": "Starting microphone…", "pt": "Iniciando microfone…", "es": "Iniciando micrófono…"],
+        "hearState_listening": ["en": "Listening for “Ei, Nusy”", "pt": "Esperando você chamar “Ei, Nusy”", "es": "Esperando que llames a “Ei, Nusy”"],
+        "hearState_paused": ["en": "Listening paused", "pt": "Escuta pausada", "es": "Escucha en pausa"],
+        "hearState_recovering": ["en": "Recovering audio…", "pt": "Recuperando o áudio…", "es": "Recuperando el audio…"],
+        "hearState_unavailable": ["en": "Listening unavailable", "pt": "Escuta indisponível", "es": "Escucha no disponible"],
+        "hearRetrying": ["en": "Reconnecting the microphone and speech recognition.", "pt": "Reconectando o microfone e o reconhecimento de fala.", "es": "Reconectando el micrófono y el reconocimiento de voz."],
+        "hearRestart": ["en": "Restart listening", "pt": "Reiniciar escuta", "es": "Reiniciar escucha"],
+        "hearTest": ["en": "Test hearing for 20 seconds", "pt": "Testar escuta por 20 segundos", "es": "Probar escucha durante 20 segundos"],
+        "hearStopTest": ["en": "Stop test", "pt": "Encerrar teste", "es": "Terminar prueba"],
+        "hearLevel": ["en": "Microphone level", "pt": "Nível do microfone", "es": "Nivel del micrófono"],
+        "hearNoAudio": ["en": "No audio arriving from the microphone. Try restarting listening.", "pt": "Não está chegando áudio do microfone. Tente reiniciar a escuta.", "es": "No llega audio del micrófono. Intenta reiniciar la escucha."],
+        "hearTestHint": ["en": "Say “Ei, Nusy”. This shows what recognition hears; nothing is recorded or saved.", "pt": "Diga “Ei, Nusy”. Aqui aparece o que o reconhecedor entendeu; nada é gravado ou salvo.", "es": "Di “Ei, Nusy”. Aquí aparece lo que entiende el reconocedor; no se graba ni se guarda nada."],
+        "hearUnderstood": ["en": "Recognized:", "pt": "Ela está entendendo:", "es": "Está entendiendo:"],
+        "nusySounds": ["en": "Nusy’s soft sounds", "pt": "Sons suaves da Nusy", "es": "Sonidos suaves de Nusy"],
+        "nusySoundVolume": ["en": "Nusy volume", "pt": "Volume da Nusy", "es": "Volumen de Nusy"],
+        "nusySoundCall": ["en": "Called", "pt": "Ao chamar", "es": "Al llamar"],
+        "nusySoundComplete": ["en": "Completed", "pt": "Ao concluir", "es": "Al completar"],
+        "nusySoundClarify": ["en": "Did not understand", "pt": "Não entendeu", "es": "No entendió"],
+        "unitCommand": ["en": "Convert units", "pt": "Converter medidas", "es": "Convertir medidas"],
+        "unitInvalid": ["en": "I could not convert those units.", "pt": "Não consegui converter essas medidas.", "es": "No pude convertir esas medidas."],
+        "unitHint": ["en": "Try: convert 5 km to meters, or convert 25 Celsius to Fahrenheit.", "pt": "Tente: converter 5 km para metros ou converter 25 Celsius para Fahrenheit.", "es": "Prueba: convertir 5 km a metros o convertir 25 Celsius a Fahrenheit."],
+        "randomCommand": ["en": "Draw a number", "pt": "Sortear um número", "es": "Sortear un número"],
+        "randomRange": ["en": "From %d to %d", "pt": "De %d a %d", "es": "De %d a %d"],
+        "coinCommand": ["en": "Flip a coin", "pt": "Cara ou coroa", "es": "Cara o cruz"],
+        "coinHeads": ["en": "Heads", "pt": "Cara", "es": "Cara"],
+        "coinTails": ["en": "Tails", "pt": "Coroa", "es": "Cruz"],
+        "everydayCommand": ["en": "Talk to Nusy", "pt": "Conversar com a Nusy", "es": "Hablar con Nusy"],
+        "everydayGreeting": ["en": "Hi! I’m Nusy. Want to chat, check your Mac or do something?", "pt": "Oi! Sou a Nusy. Quer conversar, ver como está o Mac ou pedir alguma coisa?", "es": "¡Hola! Soy Nusy. ¿Quieres conversar, revisar tu Mac o pedir algo?"],
+        "everydayIdentity": ["en": "I’m Nusy, your little companion in the notch.", "pt": "Sou a Nusy, sua companhia aqui no notch.", "es": "Soy Nusy, tu compañía aquí en el notch."],
+        "everydayCalling": ["en": "You can call me Nusy — pronounced noo-zee. Say “Ei, Nusy”, then your request.", "pt": "Pode me chamar de Nusy — fala-se núzi. Diga “Ei, Nusy” e depois o que você quer.", "es": "Puedes llamarme Nusy — se pronuncia núsi. Di “Ei, Nusy” y luego lo que necesitas."],
+        "everydayGoodbye": ["en": "See you! I’ll be here when you need me.", "pt": "Até mais! Vou ficar por aqui quando precisar de mim.", "es": "¡Hasta luego! Estaré aquí cuando me necesites."],
+        "weatherCommand": ["en": "Check the weather", "pt": "Consultar previsão do tempo", "es": "Consultar el tiempo"],
+        "weatherCityLabel": ["en": "City for weather", "pt": "Cidade para a previsão do tempo", "es": "Ciudad para el pronóstico"],
+        "weatherCityPlaceholder": ["en": "City, state, country (e.g. São Paulo, SP, BR)", "pt": "Cidade, estado, país (ex.: São Paulo, SP, BR)", "es": "Ciudad, región, país (ej.: Madrid, ES)"],
+        "weatherPrivacy": ["en": "Only when you ask about weather, the city and its coordinates are sent to Open-Meteo. Your speech and precise device location are not sent.", "pt": "Só quando você pergunta sobre o tempo, a cidade e suas coordenadas são consultadas no Open-Meteo. Sua fala e a localização precisa do aparelho não são enviadas.", "es": "Solo al preguntar por el tiempo se consultan la ciudad y sus coordenadas en Open-Meteo. No se envían tu voz ni la ubicación precisa del dispositivo."],
+        "weatherNeedCity": ["en": "Which city should I check?", "pt": "De qual cidade você quer saber?", "es": "¿Qué ciudad quieres consultar?"],
+        "weatherNeedCityHint": ["en": "Say: weather in São Paulo, SP, BR. Or: my city is São Paulo, SP, BR.", "pt": "Diga: “previsão do tempo em São Paulo, SP, BR”. Ou: “minha cidade é São Paulo, SP, BR”.", "es": "Di: pronóstico del tiempo en Madrid, ES. O: mi ciudad es Madrid, ES."],
+        "weatherSaveCommand": ["en": "Set my weather city", "pt": "Salvar minha cidade para a previsão", "es": "Guardar mi ciudad para el pronóstico"],
+        "weatherSaved": ["en": "I’ll use %@ for your weather questions.", "pt": "Vou usar %@ quando você perguntar sobre o tempo.", "es": "Usaré %@ cuando preguntes por el tiempo."],
+        "weatherCityHint": ["en": "Include the city, state/region and country code to distinguish places with the same name.", "pt": "Informe cidade, estado e país para diferenciar lugares com o mesmo nome. Ex.: Campo Grande, MS, BR.", "es": "Indica ciudad, región y país para diferenciar lugares con el mismo nombre."],
+        "weatherLoading": ["en": "Checking the weather for %@…", "pt": "Consultando a previsão para %@…", "es": "Consultando el pronóstico para %@…"],
+        "weatherAmbiguous": ["en": "I found more than one city. Which one?", "pt": "Encontrei mais de uma cidade. Qual delas?", "es": "Encontré más de una ciudad. ¿Cuál?"],
+        "weatherCityMissing": ["en": "I could not find the city %@.", "pt": "Não encontrei a cidade %@.", "es": "No encontré la ciudad %@."],
+        "weatherUnavailable": ["en": "I could not get the weather right now.", "pt": "Não consegui consultar a previsão agora.", "es": "No pude consultar el pronóstico ahora."],
+        "weatherTryLater": ["en": "Check your connection and try again. I won’t guess the weather.", "pt": "Verifique a conexão e tente de novo. Não vou adivinhar o tempo.", "es": "Revisa la conexión e inténtalo otra vez. No voy a adivinar el tiempo."],
+        "weatherNow": ["en": "Now: %@ °C.", "pt": "Agora: %@ °C.", "es": "Ahora: %@ °C."],
+        "weatherRange": ["en": "Low %@ °C; high %@ °C.", "pt": "Mínima de %@ °C e máxima de %@ °C.", "es": "Mínima de %@ °C y máxima de %@ °C."],
+        "weatherTemperatureMissing": ["en": "Temperature forecast unavailable.", "pt": "Previsão de temperatura indisponível.", "es": "Pronóstico de temperatura no disponible."],
+        "weatherRain": ["en": "Chance of rain: %@%%. It’s a forecast, not a certainty.", "pt": "Chance de chuva: %@%%. É uma previsão, pode mudar.", "es": "Probabilidad de lluvia: %@%%. Es un pronóstico, puede cambiar."],
+        "weatherRainMissing": ["en": "Rain probability unavailable.", "pt": "Probabilidade de chuva indisponível.", "es": "Probabilidad de lluvia no disponible."],
+        "weatherSource": ["en": "Open-Meteo · checked at %@.", "pt": "Open-Meteo · consultado às %@.", "es": "Open-Meteo · consultado a las %@."],
+        "weatherDay": ["en": "%@ in %@", "pt": "%@ em %@", "es": "%@ en %@"],
+        "weatherWeek": ["en": "Next %ld days in %@", "pt": "Próximos %ld dias em %@", "es": "Próximos %ld días en %@"],
+        "weatherWeekend": ["en": "Weekend in %@", "pt": "Fim de semana em %@", "es": "Fin de semana en %@"],
+        "weatherNextWeek": ["en": "Next week in %@", "pt": "Semana que vem em %@", "es": "Próxima semana en %@"],
+        "weatherWeekDry": ["en": "No day with much chance of rain.", "pt": "Nenhum dia com muita chance de chuva.", "es": "Ningún día con mucha probabilidad de lluvia."],
+        "weatherWeekAllRain": ["en": "Rain is likely every day.", "pt": "Deve chover todos os dias.", "es": "Es probable que llueva todos los días."],
+        "weatherWeekRain": ["en": "Rain is more likely: %@.", "pt": "Mais chance de chuva: %@.", "es": "Más probabilidad de lluvia: %@."],
+        "weatherWeekChance": ["en": "rain %@", "pt": "chuva %@", "es": "lluvia %@"],
+        "weatherTooFar": ["en": "That day is too far for a forecast.", "pt": "Esse dia está longe demais para uma previsão.", "es": "Ese día está demasiado lejos para un pronóstico."],
+        "weatherToday": ["en": "Today in %@", "pt": "Hoje em %@", "es": "Hoy en %@"],
+        "weatherTomorrow": ["en": "Tomorrow in %@", "pt": "Amanhã em %@", "es": "Mañana en %@"],
+        "nusyWakeHint": ["en": "Say “Ei, Nusy (noo-zee), open Spotify” in any voice, deep or high. The microphone stays on (its orange dot shows) and uses some battery; what you say is understood on your Mac and never sent anywhere.",
+                         "pt": "Diga “Ei, Nusy (núzi), abre o Spotify”, com qualquer voz, grave ou aguda. O microfone fica ligado (a bolinha laranja aparece) e gasta um pouco de bateria; o que você fala é entendido no seu Mac e nunca é enviado.",
+                         "es": "Di “Ei, Nusy (núsi), abre Spotify”, con cualquier voz, grave o aguda. El micrófono queda encendido (se ve el punto naranja) y usa algo de batería; lo que dices se entiende en tu Mac y nunca se envía."],
+        "nusyExpression.idle": ["en": "Nusy, resting", "pt": "Nusy, em repouso", "es": "Nusy, en reposo"],
+        "nusyExpression.listening": ["en": "Nusy, listening", "pt": "Nusy, ouvindo", "es": "Nusy, escuchando"],
+        "nusyExpression.thinking": ["en": "Nusy, processing", "pt": "Nusy, processando", "es": "Nusy, procesando"],
+        "nusyExpression.answering": ["en": "Nusy, answering", "pt": "Nusy, respondendo", "es": "Nusy, respondiendo"],
+        "nusyExpression.happy": ["en": "Nusy, happy", "pt": "Nusy, feliz", "es": "Nusy, feliz"],
+        "nusyExpression.confused": ["en": "Nusy, needs attention", "pt": "Nusy, precisa de atenção", "es": "Nusy, necesita atención"],
+        "teachManage": ["en": "Manage learned forms", "pt": "Gerenciar jeitos ensinados", "es": "Gestionar formas enseñadas"],
+        "teachDelete": ["en": "Delete “%@”", "pt": "Excluir “%@”", "es": "Eliminar “%@”"],
+        "teachAmbiguous": ["en": "If Nusy is heard as “no”, say the name, pause, then give the command. Deleting a learned form keeps the default name working.", "pt": "Se Nusy for entendido como “não”, diga o nome, faça uma pausa e só então dê o comando. Excluir um jeito ensinado mantém o nome padrão funcionando.", "es": "Si Nusy se entiende como “no”, di el nombre, haz una pausa y después da la orden. Eliminar una forma conserva el nombre predeterminado."],
+        "teachInterrupted": ["en": "Teaching was interrupted by sleep, session lock or an audio change. Try again.", "pt": "O treino foi interrompido por repouso, bloqueio da sessão ou mudança no áudio. Tente de novo.", "es": "El aprendizaje se interrumpió por reposo, bloqueo o cambio de audio. Inténtalo de nuevo."],
+        "healthCommand": ["en": "Check how my Mac is doing", "pt": "Ver como está meu Mac", "es": "Ver cómo está mi Mac"],
+        "healthOK": ["en": "Hi! I’m responding, and I found no alerts in this quick Mac check.", "pt": "Oi! Por aqui estou respondendo, e não vi alertas nesta checagem rápida do Mac.", "es": "¡Hola! Estoy respondiendo y no vi alertas en esta revisión rápida del Mac."],
+        "healthWarning": ["en": "I’m responding, but I noticed something on your Mac that needs attention:", "pt": "Por aqui estou respondendo, mas vi algo no Mac que merece atenção:", "es": "Estoy respondiendo, pero vi algo en el Mac que necesita atención:"],
+        "healthPartial": ["en": "I’m responding, but I couldn’t check all the Mac indicators.", "pt": "Estou respondendo, mas não consegui consultar todos os indicadores do Mac.", "es": "Estoy respondiendo, pero no pude consultar todos los indicadores del Mac."],
+        "healthThermal": ["en": "Temperature", "pt": "Temperatura", "es": "Temperatura"],
+        "healthDisk": ["en": "Disk space", "pt": "Espaço em disco", "es": "Espacio en disco"],
+        "healthMemory": ["en": "Memory pressure", "pt": "Pressão de memória", "es": "Presión de memoria"],
+        "healthBattery": ["en": "Battery", "pt": "Bateria", "es": "Batería"],
+        "healthUnavailable": ["en": "%@: unavailable.", "pt": "%@: indisponível.", "es": "%@: no disponible."],
+        "healthThermalOK": ["en": "Temperature: within normal limits.", "pt": "Temperatura: dentro do normal.", "es": "Temperatura: dentro de lo normal."],
+        "healthWarm": ["en": "Temperature: slightly elevated.", "pt": "Temperatura: um pouco elevada.", "es": "Temperatura: algo elevada."],
+        "healthHot": ["en": "Temperature: high; let the Mac cool down.", "pt": "Temperatura: alta; deixe o Mac esfriar.", "es": "Temperatura: alta; deja enfriar el Mac."],
+        "healthDiskOK": ["en": "Disk: %@ available on your user volume.", "pt": "Disco: %@ disponíveis no volume do usuário.", "es": "Disco: %@ disponibles en el volumen del usuario."],
+        "healthDiskLow": ["en": "Disk: only %@ available; consider freeing space.", "pt": "Disco: só %@ disponíveis; vale liberar espaço.", "es": "Disco: solo %@ disponibles; conviene liberar espacio."],
+        "healthMemoryOK": ["en": "Memory pressure: normal.", "pt": "Pressão de memória: normal.", "es": "Presión de memoria: normal."],
+        "healthMemoryHigh": ["en": "Memory pressure: high; consider closing unused apps.", "pt": "Pressão de memória: alta; considere fechar apps sem uso.", "es": "Presión de memoria: alta; considera cerrar apps sin uso."],
+        "healthBatteryOK": ["en": "Battery: %ld%%.", "pt": "Bateria: %ld%%.", "es": "Batería: %ld%%."],
+        "healthBatteryLow": ["en": "Battery: %ld%%; connect the charger.", "pt": "Bateria: %ld%%; conecte o carregador.", "es": "Batería: %ld%%; conecta el cargador."],
+        "healthVoiceOK": ["en": "Listening: permissions and local recognition available.", "pt": "Escuta: permissões e reconhecimento local disponíveis.", "es": "Escucha: permisos y reconocimiento local disponibles."],
+        "healthVoiceProblem": ["en": "Listening: check microphone/speech permissions and local Dictation.", "pt": "Escuta: confira as permissões de microfone/fala e o Ditado local.", "es": "Escucha: revisa los permisos de micrófono/voz y el Dictado local."],
+        "healthVoiceOff": ["en": "Listening for the name is disabled.", "pt": "A escuta pelo nome está desligada.", "es": "La escucha del nombre está desactivada."],
+        "healthScope": ["en": "Quick check only; it does not test hardware or scan for malware.", "pt": "Checagem rápida; não testa hardware nem procura malware.", "es": "Revisión rápida; no prueba hardware ni busca malware."],
+        "teachStart": ["en": "Teach it how I say “Ei, Nusy”", "pt": "Ensinar meu jeito de falar “Ei, Nusy”", "es": "Enseñarle cómo digo “Ei, Nusy”"],
+        "teachAuthorizing": ["en": "Allow microphone and speech access to begin.", "pt": "Permita o microfone e o reconhecimento de fala para começar.", "es": "Permite el micrófono y el reconocimiento de voz para empezar."],
+        "teachRetry": ["en": "Try again", "pt": "Tentar de novo", "es": "Intentar de nuevo"],
+        "teachSay": ["en": "Say “Ei, Nusy” (%ld of %ld)", "pt": "Diga “Ei, Nusy” (%ld de %ld)", "es": "Di “Ei, Nusy” (%ld de %ld)"],
+        "teachHint": ["en": "Say only “Ei, Nusy” (noo-zee), then pause. Repeat five times. Only the transcriptions are saved on this Mac.", "pt": "Diga só “Ei, Nusy” (núzi) e faça uma pausa. Repita cinco vezes. Só as transcrições ficam salvas neste Mac.", "es": "Di solo “Ei, Nusy” (núsi) y haz una pausa. Repite cinco veces. Solo se guardan las transcripciones en este Mac."],
+        "teachMissed": ["en": "Didn't hear it — once more", "pt": "Não ouvi — de novo", "es": "No lo oí — otra vez"],
+        "teachDone": ["en": "Learned your way of saying it", "pt": "Aprendi seu jeito de falar", "es": "Aprendí tu forma de decirlo"],
+        "teachLearned": ["en": "It will now also answer to:", "pt": "Agora também atende por:", "es": "Ahora también responde a:"],
+        "teachAgain": ["en": "Teach more", "pt": "Ensinar mais", "es": "Enseñar más"],
+        "teachKnown": ["en": "%ld ways learned", "pt": "%ld jeitos aprendidos", "es": "%ld formas aprendidas"],
+        "teachForget": ["en": "Forget all", "pt": "Esquecer todos", "es": "Olvidar todas"],
+        "youtubeSearchCommand": ["en": "Search YouTube for %@", "pt": "Pesquisar %@ no YouTube", "es": "Buscar %@ en YouTube"],
+        "youtubeSearchOpened": ["en": "YouTube search opened.", "pt": "Pesquisa aberta no YouTube.", "es": "Búsqueda abierta en YouTube."],
+        "mathCommand": ["en": "Calculate %@", "pt": "Calcular %@", "es": "Calcular %@"],
+        "mathZero": ["en": "You cannot divide by zero.", "pt": "Não dá para dividir por zero.", "es": "No se puede dividir por cero."],
+        "mathInvalid": ["en": "I couldn’t calculate that expression.", "pt": "Não consegui calcular essa expressão.", "es": "No pude calcular esa expresión."],
+        "mathHint": ["en": "Try “12 × 8”, “(2 + 3) / 5” or “15% de 200”.", "pt": "Tente “12 vezes 8”, “(2 + 3) / 5” ou “15% de 200”.", "es": "Prueba “12 × 8”, “(2 + 3) / 5” o “15% de 200”."],
+        "appNotFound": ["en": "I couldn’t find %@.", "pt": "Não encontrei %@.", "es": "No encontré %@."],
+        "appNameHint": ["en": "Use the app name shown in Applications, or the name of one of your launcher items.", "pt": "Use o nome que aparece em Aplicativos ou o nome de um atalho do seu lançador.", "es": "Usa el nombre de Aplicaciones o el de un acceso de tu lanzador."],
+        "cmd.help": ["en": "More examples", "pt": "Mais exemplos", "es": "Más ejemplos"],
+        "commandHelpTitle": ["en": "Try asking naturally:", "pt": "Pode pedir do seu jeito:", "es": "Puedes pedirlo así:"],
+        "commandHelpBody": ["en": "• Play on Spotify\n• Open Safari\n• Open YouTube and search guitar lessons\n• Search Beyoncé on Spotify\n• Calculate 12 × 8\n• 15% de 200\nSpotify play resumes its queue; song searches show results to choose from.", "pt": "• Dá play no Spotify\n• Abrir o aplicativo Safari\n• Abrir YouTube e pesquisar aulas de violão\n• Pesquisar Beyoncé no Spotify\n• Faça uma conta de 12 vezes 8\n• Quanto é 15% de 200\n• Converter 25 Celsius para Fahrenheit\n• Sortear número de 1 a 10\n• Cara ou coroa\n• Qual seu nome?\n• Vai chover amanhã em São Paulo, SP, BR?\nPlay retoma a fila do Spotify; buscas por música mostram resultados para escolher.", "es": "• Play en Spotify\n• Abrir Safari\n• Abrir YouTube y buscar clases de guitarra\n• Buscar Beyoncé en Spotify\n• 12 × 8\n• 15% de 200\nPlay reanuda la cola; las búsquedas muestran resultados para elegir."],
+        "commandOpened": ["en": "Opened %@.", "pt": "%@ aberto.", "es": "%@ abierto."],
+        "commandOpenFailed": ["en": "Could not open %@.", "pt": "Não consegui abrir %@.", "es": "No pude abrir %@."],
+        "webSearchOpened": ["en": "Google search opened.", "pt": "Pesquisa aberta no Google.", "es": "Búsqueda abierta en Google."],
+        "commandSearchFailed": ["en": "Could not open the search.", "pt": "Não consegui abrir a pesquisa.", "es": "No pude abrir la búsqueda."],
+        "commandUnsupported": ["en": "Please repeat the request", "pt": "Repita o pedido, por favor", "es": "Repite la petición, por favor"],
+        "musicPlay": ["en": "Play %@", "pt": "Tocar %@", "es": "Poner %@"],
+        "musicLooking": ["en": "Looking for %@…", "pt": "Procurando %@…", "es": "Buscando %@…"],
+        "musicPlaying": ["en": "Playing: %@", "pt": "Tocando: %@", "es": "Suena: %@"],
+        "musicSearchInstead": ["en": "I couldn't play “%@” directly, so I opened its search in Spotify.", "pt": "Não consegui tocar “%@” direto, então abri a busca no Spotify.", "es": "No pude poner “%@” directamente y abrí la búsqueda en Spotify."],
+        "spotifySearchCommand": ["en": "Search Spotify for %@", "pt": "Pesquisar %@ no Spotify", "es": "Buscar %@ en Spotify"],
+        "spotifySearchOpened": ["en": "Spotify search opened.", "pt": "Pesquisa aberta no Spotify.", "es": "Búsqueda abierta en Spotify."],
+        "spotifyChooseTrack": ["en": "Choose a track in the results to play it.", "pt": "Escolha uma faixa nos resultados para tocar.", "es": "Elige una canción en los resultados para reproducirla."],
+        "spotifyPlayCommand": ["en": "Open Spotify and resume playback", "pt": "Abrir Spotify e retomar a reprodução", "es": "Abrir Spotify y reanudar la reproducción"],
+        "spotifyMissing": ["en": "Spotify is not installed on this Mac.", "pt": "O Spotify não está instalado neste Mac.", "es": "Spotify no está instalado en este Mac."],
+        "spotifyStarting": ["en": "Starting Spotify…", "pt": "Iniciando o Spotify…", "es": "Iniciando Spotify…"],
+        "spotifyPlayFailed": ["en": "Could not start playback.\nChoose a track in Spotify.", "pt": "Não consegui iniciar a reprodução.\nEscolha uma faixa no Spotify.", "es": "No pude iniciar la reproducción.\nElige una canción en Spotify."],
+        "spotifyPlaying": ["en": "Playing: %@", "pt": "Reproduzindo: %@", "es": "Reproduciendo: %@"],
+        "spotifyAutomationDenied": ["en": "Allow NotchUser to control Spotify in System Settings → Privacy → Automation.", "pt": "Permita ao NotchUser controlar o Spotify em Ajustes do Sistema → Privacidade → Automação.", "es": "Permite a NotchUser controlar Spotify en Ajustes del Sistema → Privacidad → Automatización."],
+        "wakeOK": ["en": "OK, on it", "pt": "Ok, executando", "es": "Vale, en ello"],
+        "wakeUnknown": ["en": "I didn’t quite understand.\nCould you repeat that?", "pt": "Não entendi muito bem.\nPoderia repetir?", "es": "No entendí bien.\n¿Puedes repetir?"],
+        "wakeNoDevice": ["en": "Listening for “Ei, Nusy” needs speech on this Mac for your language (System Settings → Keyboard → Dictation).",
+                         "pt": "Ouvir “Ei, Nusy” precisa do reconhecimento de fala no Mac para o seu idioma (Ajustes do Sistema → Teclado → Ditado).",
+                         "es": "Escuchar “Ei, Nusy” necesita el reconocimiento de voz en el Mac para tu idioma (Ajustes del Sistema → Teclado → Dictado)."],
+        "nusyShow": ["en": "Show Nusy", "pt": "Mostrar o Nusy", "es": "Mostrar a Nusy"],
+        "nusyPlace": ["en": "Where", "pt": "Onde", "es": "Dónde"],
+        "nplace.notch": ["en": "In the notch", "pt": "No notch", "es": "En el notch"],
+        "nplace.floating": ["en": "Anywhere on screen", "pt": "Solto na tela", "es": "Libre en la pantalla"],
+        "nusyClick": ["en": "Click Nusy to give a command", "pt": "Clicar no Nusy para dar um comando", "es": "Clic en Nusy para dar una orden"],
+        "nusyClickHelp": ["en": "Click to give a command", "pt": "Clique para dar um comando", "es": "Haz clic para dar una orden"],
+        "nusyFloatHelp": ["en": "Drag to move · click to give a command", "pt": "Arraste para mover · clique para dar um comando", "es": "Arrastra para mover · haz clic para dar una orden"],
+        "nusyFloatHint": ["en": "A small pill above your windows: drag it anywhere, it remembers where.", "pt": "Uma pilulazinha por cima das janelas: arraste para onde quiser, ela lembra o lugar.", "es": "Una pastillita sobre tus ventanas: arrástrala a donde quieras, recuerda el sitio."],
+        "nusySide": ["en": "Side", "pt": "Lado", "es": "Lado"],
+        "nusyMotion": ["en": "Animation", "pt": "Animação", "es": "Animación"],
+        "nusyFollow": ["en": "Follow the cursor", "pt": "Acompanhar o cursor", "es": "Seguir el cursor"],
+        "nusy.dark": ["en": "Nusy Dark", "pt": "Nusy Dark", "es": "Nusy Dark"],
+        "nusy.light": ["en": "Nusy Light", "pt": "Nusy Light", "es": "Nusy Light"],
+        "side.left": ["en": "Left", "pt": "Esquerda", "es": "Izquierda"],
+        "side.right": ["en": "Right", "pt": "Direita", "es": "Derecha"],
+        "side.auto": ["en": "Automatic", "pt": "Automático", "es": "Automático"],
+        "nmotion.off": ["en": "Off", "pt": "Desligada", "es": "Desactivada"],
+        "nmotion.soft": ["en": "Gentle", "pt": "Suave", "es": "Suave"],
+        "nmotion.normal": ["en": "Normal", "pt": "Normal", "es": "Normal"],
+        "voiceListening": ["en": "Listening…", "pt": "Ouvindo…", "es": "Escuchando…"],
+        "voiceHelp": ["en": "Speak (or press ⌃⌥K again)", "pt": "Falar (ou aperte ⌃⌥K de novo)", "es": "Hablar (o pulsa ⌃⌥K otra vez)"],
+        "voiceNoSpeech": ["en": "Speech recognition isn't allowed: turn it on for NotchUser in System Settings → Privacy.", "pt": "O reconhecimento de fala não está permitido: ligue para o NotchUser em Ajustes do Sistema → Privacidade.", "es": "El reconocimiento de voz no está permitido: actívalo para NotchUser en Ajustes del Sistema → Privacidad."],
+        "voiceNoMic": ["en": "The microphone isn't allowed: turn it on for NotchUser in System Settings → Privacy.", "pt": "O microfone não está permitido: ligue para o NotchUser em Ajustes do Sistema → Privacidade.", "es": "El micrófono no está permitido: actívalo para NotchUser en Ajustes del Sistema → Privacidad."],
+        "voiceUnavailable": ["en": "Speech recognition isn't available right now for this language.", "pt": "O reconhecimento de fala não está disponível agora para este idioma.", "es": "El reconocimiento de voz no está disponible ahora para este idioma."],
+        "cmd.menu": ["en": "Command…", "pt": "Comando…", "es": "Comando…"],
+        "cmd.send": ["en": "Send", "pt": "Enviar", "es": "Enviar"],
+        "cmd.placeholder": ["en": "Open an app, search or calculate…", "pt": "Peça um app, uma busca ou uma conta…", "es": "Abre una app, busca o calcula…"],
+        "cmd.close": ["en": "Quit %@", "pt": "Fechar %@", "es": "Cerrar %@"],
+        "cmd.time": ["en": "The time", "pt": "Que horas são", "es": "La hora"],
+        "cmd.song": ["en": "What's playing", "pt": "O que está tocando", "es": "Qué suena"],
+        "cmd.battery": ["en": "Battery", "pt": "Bateria", "es": "Batería"],
+        "cmd.timeLeft": ["en": "Time left on the timer", "pt": "Quanto falta no timer", "es": "Cuánto falta"],
+        "cmd.thanks": ["en": "You're welcome", "pt": "De nada", "es": "De nada"],
+        "cmd.welcome": ["en": "Anytime!", "pt": "Por nada!", "es": "¡Cuando quieras!"],
+        "cmd.louder": ["en": "Louder", "pt": "Aumentar o volume", "es": "Subir el volumen"],
+        "cmd.quieter": ["en": "Quieter", "pt": "Abaixar o volume", "es": "Bajar el volumen"],
+        "cmd.nothingPlaying": ["en": "Nothing is playing", "pt": "Nada tocando", "es": "No suena nada"],
+        "cmd.noBattery": ["en": "No battery on this Mac", "pt": "Este Mac não tem bateria", "es": "Este Mac no tiene batería"],
+        "cmd.noTimer": ["en": "No timer running", "pt": "Nenhum timer rodando", "es": "Ningún temporizador"],
+        "cmd.left": ["en": "left", "pt": "restantes", "es": "restantes"],
+        "cmd.open": ["en": "Open %@", "pt": "Abrir %@", "es": "Abrir %@"],
+        "cmd.runShortcut": ["en": "Run the Shortcut “%@”", "pt": "Rodar o Atalho “%@”", "es": "Ejecutar el Atajo “%@”"],
+        "cmd.timer": ["en": "Timer for %@", "pt": "Timer de %@", "es": "Temporizador de %@"],
+        "cmd.awake": ["en": "Keep awake: %@", "pt": "Manter acordado: %@", "es": "Mantener despierto: %@"],
+        "cmd.next": ["en": "Next song", "pt": "Próxima música", "es": "Siguiente canción"],
+        "cmd.previous": ["en": "Previous song", "pt": "Música anterior", "es": "Canción anterior"],
+        "cmd.pause": ["en": "Pause the music", "pt": "Pausar a música", "es": "Pausar la música"],
+        "cmd.play": ["en": "Play the music", "pt": "Tocar a música", "es": "Reproducir la música"],
+        "cmd.volume": ["en": "Volume %ld%%", "pt": "Volume %ld%%", "es": "Volumen %ld%%"],
+        "cmd.note": ["en": "Note: %@", "pt": "Anotar: %@", "es": "Anotar: %@"],
+        "cmd.noted": ["en": "Added to your note", "pt": "Anotado na nota rápida", "es": "Añadido a tu nota"],
+        "cmd.search": ["en": "Search “%@”", "pt": "Pesquisar “%@”", "es": "Buscar “%@”"],
         "timerOther": ["en": "Other…", "pt": "Outro tempo…", "es": "Otro tiempo…"],
         "timerOtherTitle": ["en": "How long?", "pt": "Quanto tempo?", "es": "¿Cuánto tiempo?"],
         "timerOtherHint": ["en": "Minutes, or something like 90s, 1h30m, 2:30.", "pt": "Em minutos, ou algo como 90s, 1h30m, 2:30.", "es": "En minutos, o algo como 90s, 1h30m, 2:30."],
@@ -499,9 +954,11 @@ enum Strings {
         "lyrics": ["en": "Lyrics", "pt": "Letra", "es": "Letra"],
         "lyricsLoading": ["en": "Looking for the lyrics…", "pt": "Procurando a letra…", "es": "Buscando la letra…"],
         "pages": ["en": "Use pages when the notch gets full", "pt": "Usar páginas quando o notch encher", "es": "Usar páginas cuando el notch se llene"],
+        "page.focus": ["en": "Focus", "pt": "Foco", "es": "Enfoque"],
+        "page.launcher": ["en": "Shortcuts", "pt": "Atalhos", "es": "Atajos"],
         "page.main": ["en": "Music", "pt": "Música", "es": "Música"],
-        "page.shelf": ["en": "Shelf", "pt": "Prateleira", "es": "Estante"],
-        "page.activities": ["en": "Activities", "pt": "Atividades", "es": "Actividades"],
+        "page.shelf": ["en": "Files", "pt": "Arquivos", "es": "Archivos"],
+        "page.activities": ["en": "Agents", "pt": "Agentes", "es": "Agentes"],
         "volume": ["en": "Volume", "pt": "Volume", "es": "Volumen"],
         "lyricsPlain": ["en": "Not synced", "pt": "Sem sincronia", "es": "Sin sincronizar"],
         "lyricsMissing": ["en": "No synced lyrics for this song", "pt": "Sem letra sincronizada pra esta música", "es": "No hay letra sincronizada para esta canción"],
@@ -729,6 +1186,8 @@ enum Player: String, CaseIterable {
     }
 }
 
+enum RepeatMode: String { case off, all, one }
+
 struct Source {
     let bundleID: String
     var title = ""
@@ -738,6 +1197,11 @@ struct Source {
     var positionDate = Date()
     var playing = false
     var favorited = false
+    var shuffle: Bool?               // nil: not known, or the player doesn't have it
+    var repeating: RepeatMode?
+    var modesAllowed = true          // Spotify blocks shuffle and repeat in some queues
+    var trackURI: String?            // Spotify's own address of this song
+    var saved: Bool?                 // in Liked Songs; nil until Spotify says
     var artwork: NSImage?
     var accent: Color = .white
     var artRequested = ""            // AppleScript artwork already fetched for this track
@@ -809,6 +1273,7 @@ final class NowPlaying: ObservableObject {
         for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             DistributedNotificationCenter.default().addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in
                 self?.refresh()
+                self?.refreshModes()
             }
         }
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -853,8 +1318,9 @@ final class NowPlaying: ObservableObject {
         s.positionDate = now
         s.playing = playing
         s.lastSeen = now
-        if newTrack { s.artRequested = "" }
+        if newTrack { s.artRequested = ""; s.trackURI = nil; s.saved = nil }
         sources[id] = s
+        if newTrack && id == selectedID { refreshModes() }
         if newTrack && s.player == .music { refreshFavorite() }
         if newTrack && hadTrack && id == selectedID { onTrackChange?() }
     }
@@ -912,7 +1378,7 @@ final class NowPlaying: ObservableObject {
         } else if old == nil || sources[old!] == nil {
             next = mrCurrent.flatMap { sources[$0] != nil ? $0 : nil } ?? switchable.first?.bundleID
         }
-        if next != old { selectedID = next }  // assigning the same value would still redraw
+        if next != old { selectedID = next; refreshModes() }  // assigning the same value would still redraw
         if !manual, old != nil, selectedID != old, selectedID != nil { onTrackChange?() }
     }
 
@@ -1208,6 +1674,191 @@ final class NowPlaying: ObservableObject {
         let src = "tell application \"Music\" to set favorited of current track to \(favorited)"
         queue.async { [self] in _ = run(src) }
     }
+    // MARK: Shuffle, repeat and like
+
+    private static let modeQueries: [Player: String] = [
+        .spotify: """
+        tell application "Spotify"
+          set t to current track
+          return ((shuffling) as text) & "||" & ((repeating) as text) & "||" & (id of t) & "||" & (shuffling enabled as text) & "||" & (name of t)
+        end tell
+        """,
+        .music: """
+        tell application "Music"
+          set n to ""
+          try
+            set n to name of current track
+          end try
+          return ((shuffle enabled) as text) & "||" & ((song repeat) as text) & "||" & "||true||" & n
+        end tell
+        """,
+    ]
+
+    /// Read from the player itself, so the buttons show what it's really doing.
+    func refreshModes(retry: Bool = true) {
+        // A song change arrives five or six times within a second: read once.
+        modesSoon?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.readModes(retry: retry) }
+        modesSoon = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+    /// Read off the main thread, on `queue` only.
+    private var lastModesLine = ""
+    private func readModes(retry: Bool) {
+        guard let p = current?.player else { return }
+        // Connected, Spotify's own answer counts (its AppleScript can say "off" when it isn't).
+        if p == .spotify { Task { @MainActor in await self.readSpotifyModes() } }
+        queue.async { [self] in
+            // Never launches a closed app.
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).isEmpty,
+                  let f = run(Self.modeQueries[p]!)?.stringValue?.components(separatedBy: "||"), f.count >= 5 else {
+                modeLog.notice("player: modes not read")
+                return
+            }
+            // Only when it changes: read at every song, it filled the log.
+            let line = "\(f[0]) \(f[1]) \(SpotifyWire.validTrack(f[2]))"
+            if line != self.lastModesLine { self.lastModesLine = line; modeLog.notice("player: shuffle \(f[0], privacy: .public) repeat \(f[1], privacy: .public) address \(SpotifyWire.validTrack(f[2]), privacy: .public)") }
+            DispatchQueue.main.async { self.applyModes(p, f, retry: retry) }
+        }
+    }
+
+    private func applyModes(_ p: Player, _ f: [String], retry: Bool) {
+        let id = p.bundleID
+        guard let s = sources[id] else { return }
+        let shuffle = f[0] == "true"
+        let mode = p == .spotify ? (f[1] == "true" ? RepeatMode.all : .off) : RepeatMode(rawValue: f[1]) ?? .off
+        let online = p == .spotify && MainActor.assumeIsolated { SpotifyAccount.shared.connected }
+        if !online || s.shuffle == nil {
+            if s.shuffle != shuffle { sources[id]?.shuffle = shuffle }
+            if s.repeating != mode { sources[id]?.repeating = mode }
+        }
+        let allowed = online || f[3] == "true"
+        if s.modesAllowed != allowed { sources[id]?.modesAllowed = allowed }
+        // Asked for and not done: said, instead of a button that quietly goes back.
+        if let e = expectMode, e.id == id {
+            expectMode = nil
+            if !online && ((e.shuffle != nil && e.shuffle != shuffle) || (e.mode != nil && e.mode != mode)) {
+                CommandBar.shared.onResult?(.init(icon: "exclamationmark.triangle", title: L(p == .spotify ? "spotifyIgnored" : "playerIgnored"), detail: nil, ok: false))
+            }
+        }
+        guard p == .spotify else { return }
+        // Changing songs, the player and the system can be a moment apart: only this song's address counts.
+        guard f[4...].joined(separator: "||") == s.title else {
+            if retry { DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.refreshModes(retry: false) } }
+            return
+        }
+        let uri = SpotifyWire.validTrack(f[2]) ? f[2] : nil
+        if s.trackURI != uri { sources[id]?.trackURI = uri; sources[id]?.saved = nil }
+        guard let uri, sources[id]?.saved == nil, checkingSaved != uri else { return }
+        Task { @MainActor in
+            guard SpotifyAccount.shared.connected else { return }
+            checkingSaved = uri
+            let saved = try? await SpotifyAccount.shared.isSaved(uri)
+            checkingSaved = nil
+            if let saved, sources[id]?.trackURI == uri, sources[id]?.saved == nil { sources[id]?.saved = saved }
+        }
+    }
+    private var checkingSaved: String?
+    private var modesSoon: DispatchWorkItem?
+    private let modeLog = Logger(subsystem: "io.github.notchuser", category: "player")
+
+    private var expectMode: (id: String, shuffle: Bool?, mode: RepeatMode?)?
+    private var modesChanged = Date.distantPast
+    private var modesRead = Date.distantPast
+
+    @MainActor private func readSpotifyModes() async {
+        guard SpotifyAccount.shared.connected else { return }
+        let asked = Date()
+        guard asked.timeIntervalSince(modesRead) > 1 else { return }   // a song change reports itself several times
+        modesRead = asked
+        guard let m = try? await SpotifyAccount.shared.modes() else { return }
+        // Clicked meanwhile: this answer is older than the click.
+        guard modesChanged < asked else { return }
+        let id = Player.spotify.bundleID
+        if sources[id] != nil, sources[id]?.shuffle != m.shuffle { sources[id]?.shuffle = m.shuffle }
+        if sources[id] != nil, sources[id]?.repeating != m.mode { sources[id]?.repeating = m.mode }
+    }
+
+    /// Through Spotify's API when connected, AppleScript otherwise.
+    private func apply(_ p: Player, shuffle: Bool? = nil, mode: RepeatMode? = nil, script: String) {
+        let id = p.bundleID
+        let before = (sources[id]?.shuffle, sources[id]?.repeating)
+        if let shuffle { sources[id]?.shuffle = shuffle }
+        if let mode { sources[id]?.repeating = mode }
+        modesChanged = Date()
+        Task { @MainActor in
+            guard p == .spotify, SpotifyAccount.shared.connected else {
+                tell(p, script, expecting: (id, shuffle, mode))
+                return
+            }
+            do {
+                if let shuffle { try await SpotifyAccount.shared.set(shuffle: shuffle) }
+                if let mode { try await SpotifyAccount.shared.set(mode: mode) }
+            } catch {
+                if sources[id] != nil { sources[id]?.shuffle = before.0; sources[id]?.repeating = before.1 }
+                CommandBar.shared.onResult?(.init(icon: "exclamationmark.triangle", title: L((error as? SpotifyAccount.Problem ?? .failed).key), detail: nil, ok: false))
+            }
+        }
+    }
+
+    private func tell(_ p: Player, _ what: String, expecting: (id: String, shuffle: Bool?, mode: RepeatMode?)) {
+        queue.async { [self] in
+            guard !NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).isEmpty else { return }
+            _ = run("tell application \"\(p.rawValue)\" to \(what)")
+            // What it really became: some songs and accounts don't allow it.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.expectMode = expecting; self.refreshModes() }
+        }
+    }
+
+    func setShuffle(_ on: Bool? = nil) {
+        guard let c = current, let p = c.player else { return }
+        let value = on ?? !(c.shuffle ?? false)
+        apply(p, shuffle: value, script: p == .spotify ? "set shuffling to \(value)" : "set shuffle enabled to \(value)")
+    }
+    /// Without a connection, Spotify has only on and off; Music always repeats one song too.
+    func setRepeat(_ wanted: RepeatMode? = nil) {
+        guard let c = current, let p = c.player else { return }
+        let now = c.repeating ?? .off
+        var mode = wanted ?? (!repeatsOne ? (now == .off ? .all : .off) : now == .off ? .all : now == .all ? .one : .off)
+        if !repeatsOne && mode == .one { mode = .all }
+        apply(p, mode: mode, script: p == .spotify ? "set repeating to \(mode != .off)" : "set song repeat to \(mode.rawValue)")
+    }
+
+    var repeatsOne: Bool { isMusicApp || MainActor.assumeIsolated { SpotifyAccount.shared.connected } }
+    var liked: Bool { current?.player == .spotify ? current?.saved ?? false : favorited }
+    /// Music keeps favorites itself; Spotify's live on the account (podcasts and local files have none).
+    var canLike: Bool { isMusicApp || current?.trackURI != nil }
+    func setLiked(_ on: Bool? = nil) {
+        if isMusicApp { if on != favorited { toggleFavorite() }; return }
+        guard let c = current, c.player == .spotify, let uri = c.trackURI else { return }
+        let id = c.bundleID
+        Task { @MainActor in
+            func fail(_ key: String) { CommandBar.shared.onResult?(.init(icon: "heart.slash", title: L(key), detail: nil, ok: false)) }
+            guard SpotifyAccount.shared.connected else {
+                // Its shortcut only toggles, and there's no telling which way: "unlike" isn't guessed.
+                guard on != false else { fail("spotifyConnectFirst"); return }
+                SpotifyShortcut.like { r in
+                    let ok = r == .sent
+                    let key = ok ? "spotifyLikeSent" : r == .needsAccess ? "spotifyNeedsAccess" : r == .closed ? "spotifyClosed" : "spotifyLikeFailed"
+                    CommandBar.shared.onResult?(.init(icon: ok ? "heart.fill" : "heart.slash", title: L(key), detail: nil, ok: ok))
+                }
+                return
+            }
+            let before = sources[id]?.saved
+            do {
+                // Unknown yet: asked first, so a click never unlikes by accident.
+                var known = before
+                if known == nil { known = try await SpotifyAccount.shared.isSaved(uri) }
+                let value = on ?? !known!
+                if sources[id]?.trackURI == uri { sources[id]?.saved = value }
+                if value != known { try await SpotifyAccount.shared.set(uri, saved: value) }
+            } catch {
+                if sources[id]?.trackURI == uri { sources[id]?.saved = before }
+                fail((error as? SpotifyAccount.Problem ?? .failed).key)
+            }
+        }
+    }
+
     func openPlayer(_ id: String? = nil) {
         guard let url = (id ?? bundleID).flatMap(appURL) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
@@ -1340,12 +1991,15 @@ final class FocoTimer: ObservableObject {
     }
 
     func refresh() {
-        let domain = Self.bundleID as CFString
-        CFPreferencesAppSynchronize(domain)  // pick up what Foco wrote since the last read
-        let data = CFPreferencesCopyAppValue("foco.activeSession" as CFString, domain) as? Data
         // A session left behind by a Foco that is no longer running is stale.
-        let running = !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).isEmpty
-            && Settings.shared.showFoco
+        let running = Settings.shared.showFoco && !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleID).isEmpty
+        // Its preferences are only read while it runs: this happens every two seconds.
+        var data: Data?
+        if running && own == nil {
+            let domain = Self.bundleID as CFString
+            CFPreferencesAppSynchronize(domain)  // pick up what Foco wrote since the last read
+            data = CFPreferencesCopyAppValue("foco.activeSession" as CFString, domain) as? Data
+        }
         if let o = own, o.phaseEnd <= Date() {
             own = nil
             saveOwn()
@@ -2878,6 +3532,7 @@ final class Shelf: ObservableObject {
     static var draggingOut = false
     var onAdd: (() -> Void)?
     private let key = "shelfEntries"
+    static weak var current: Shelf?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: key),
@@ -2972,7 +3627,7 @@ final class Shelf: ObservableObject {
         guard e.kind == .file else { return }
         let url = URL(fileURLWithPath: e.value)
         thumbnails[e.id] = NSWorkspace.shared.icon(forFile: url.path)
-        let req = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 80, height: 80), scale: 2, representationTypes: .thumbnail)
+        let req = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 120, height: 120), scale: 2, representationTypes: .thumbnail)
         QLThumbnailGenerator.shared.generateBestRepresentation(for: req) { [weak self] rep, _ in
             guard let img = rep?.nsImage else { return }
             DispatchQueue.main.async {
@@ -3134,8 +3789,8 @@ final class HotKey {
         let status = RegisterEventHotKey(UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: OSType(0x4E555352), id: id),
                                          GetApplicationEventTarget(), 0, &ref)
         // Fails (e.g. eventHotKeyExistsErr) when another app already owns the same keys.
-        Logger(subsystem: "io.github.notchuser", category: "ocr")
-            .notice("hot key registered: \(status == noErr, privacy: .public) (status \(status, privacy: .public))")
+        // Only when it fails: ⌃1–4 come and go each time the notch opens.
+        if status != noErr { Logger(subsystem: "io.github.notchuser", category: "ocr").notice("hot key not registered (status \(status, privacy: .public))") }
     }
 
     deinit {
@@ -3304,6 +3959,7 @@ final class CameraMirror: ObservableObject {
     }
 
     static func openPrivacySettings() {
+        SettingsWindow.shared.expectReturn()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
             NSWorkspace.shared.open(url)
         }
@@ -3551,10 +4207,32 @@ final class MicMonitor: ObservableObject {
         var size = UInt32(MemoryLayout<UInt32>.size)
         var a = address(kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal)
         AudioObjectGetPropertyData(d, &a, 0, nil, &size, &running)
-        let use = running != 0
+        // Nusy listening keeps the microphone on all the time: the light is for when someone else uses it.
+        let use = running != 0 && othersUseInput()
         if use != inUse { inUse = use }
         let m = isMuted(d)
         if m != muted { muted = m }
+    }
+
+    /// Some other process is taking sound from a microphone. Without the per-process list (before macOS 14.2),
+    /// any use counts, as before.
+    private func othersUseInput() -> Bool {
+        guard #available(macOS 14.2, *) else { return true }
+        var a = address(kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return true }
+        var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &list) == noErr else { return true }
+        let me = getpid()
+        return list.contains { p in
+            var pid: pid_t = 0, running: UInt32 = 0
+            var s1 = UInt32(MemoryLayout<pid_t>.size), s2 = UInt32(MemoryLayout<UInt32>.size)
+            var ap = address(kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal), ar = address(kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal)
+            guard AudioObjectGetPropertyData(p, &ap, 0, nil, &s1, &pid) == noErr, pid != me,
+                  AudioObjectGetPropertyData(p, &ar, 0, nil, &s2, &running) == noErr else { return false }
+            return running != 0
+        }
     }
 
     private func isMuted(_ d: AudioObjectID) -> Bool {
@@ -3942,6 +4620,11 @@ final class Battery {
             source = nil
             plugged = nil
         }
+    }
+
+    /// The battery now, for "how much battery" (nil on a Mac without one).
+    static func level() -> (plugged: Bool, percent: Int)? {
+        Battery().read().map { ($0.plugged, $0.percent) }
     }
 
     /// nil on a Mac without a battery.
@@ -4560,6 +5243,14 @@ final class Lyrics: ObservableObject {
 
 final class NotchState: ObservableObject {
     @Published var expanded = false
+    @Published var nusyReply: String?
+    @Published var nusySources: [NusySource] = []
+    @Published var nusyActions: [NusyAction] = []
+    @Published var nusyHearing = false
+    var replyAvailableWidth: CGFloat = 560
+    var replyLayout: NusyReplyLayout.Measurement {
+        NusyReplyLayout.measure(nusyReply ?? "", notch: CGSize(width: notchW, height: notchH), availableWidth: replyAvailableWidth, buttons: !nusyActions.isEmpty)
+    }
     // Set by AppDelegate every tick; they decide what the expanded notch contains.
     @Published var showMedia = false
     @Published var showShelf = false
@@ -4615,6 +5306,8 @@ final class NotchState: ObservableObject {
         var level: Double? = nil
     }
     @Published var toast: Toast?
+    /// The button in the open notch that opens the right-click menu.
+    var onMenu: (() -> Void)?
 
     var notchW: CGFloat = 185
     var notchH: CGFloat = 32
@@ -4622,8 +5315,17 @@ final class NotchState: ObservableObject {
     /// Width of each piece sticking out of the collapsed notch; the Foco countdown needs more room.
     var side: CGFloat { (notchH + (timerShown ? 30 : 12)) * CGFloat(Settings.shared.sideScale) }
     // Expanded layout: sections stacked (Foco, music, shelf), split by hairlines.
-    static let width: CGFloat = 470
-    static let hPad: CGFloat = 24
+    static let width: CGFloat = 480
+    /// A short notice doesn't need the open notch's whole width: as wide as its words, never narrower than the camera's band.
+    static func toastWidth(_ t: Toast, notch: CGFloat) -> CGFloat {
+        func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
+        let text = max(w(t.title, .systemFont(ofSize: 13.5, weight: .semibold)), w(t.detail ?? "", .systemFont(ofSize: 11.5)))
+        let content = hPad * 2 + 34 + 12 + text + (t.level != nil ? 76 : 0) + 10
+        return min(width, max(notch + 150, ceil(content)))
+    }
+    /// Twelve of these are the curve at the top; the rest is air around what's inside.
+    static let hPad: CGFloat = 32
+    static let topPad: CGFloat = 6, bottomPad: CGFloat = 14
     static let focusHeight: CGFloat = 44
     static let activityHeight: CGFloat = 46
     static let optionHeight: CGFloat = 42
@@ -4651,31 +5353,35 @@ final class NotchState: ObservableObject {
     static let maxActivities = 3
     static let mediaHeight: CGFloat = 124
     static let shelfHeight: CGFloat = 78
+    /// On a page of its own there's room to see what each file is.
+    static let shelfPageHeight: CGFloat = 112
     static let emptyHeight: CGFloat = 84
+    /// With the buttons below it, the note is one quiet line.
+    static let emptyNoteHeight: CGFloat = 34
     static let mirrorHeight: CGFloat = 236
     static let toastHeight: CGFloat = 52
     static let separator: CGFloat = 13  // hairline plus the space around it
     static let itemW: CGFloat = 64
     static let itemGap: CGFloat = 4
-    private let chrome: CGFloat = 14     // space below the notch plus bottom padding
+    private let chrome = NotchState.topPad + NotchState.bottomPad     // space below the notch plus bottom padding
 
     var isEmpty: Bool { activityRows == 0 && !showFocus && !showMedia && !showShelf }
 
     /// Whether the closed notch grows side pieces: something to show beside the camera.
     static func isExtended(np: NowPlaying, shelf: Shelf, foco: FocoTimer, activities: Activities, mic: MicMonitor) -> Bool {
-        np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty || mic.shown
+        np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty || mic.shown || Settings.shared.nusyInNotch
     }
 
     /// From the top of the open notch to where the launcher starts (it's always last).
     var launcherTop: CGFloat {
-        if paged { return currentPage == .launcher ? notchH + 4 : .greatestFiniteMagnitude }
+        if paged { return currentPage == .launcher ? notchH + Self.topPad : .greatestFiniteMagnitude }
         let above = stackedSections.dropLast()
-        return notchH + 4 + above.reduce(0, +) + Self.separator * CGFloat(above.count)
+        return notchH + Self.topPad + above.reduce(0, +) + Self.separator * CGFloat(above.count)
     }
 
     /// From the top of the open notch to where the shelf starts (sideways swipes there scroll the shelf).
     var shelfTop: CGFloat {
-        var y = notchH + 4
+        var y = notchH + Self.topPad
         if paged { return currentPage == .shelf ? y : .greatestFiniteMagnitude }
         if activityRows > 0 { y += Self.activityHeight * CGFloat(activityRows) + Self.separator }
         if showFocus { y += Self.focusHeight + Self.separator }
@@ -4685,11 +5391,20 @@ final class NotchState: ObservableObject {
 
     // Pages: music (with Foco), shelf, activities, one at a time, when stacking them gets too tall.
     enum Page: String { case main, shelf, activities, launcher }
-    @Published var page = Page.main
+    @Published var page = Page(rawValue: UserDefaults.standard.string(forKey: "notchPage") ?? "") ?? .main
+    /// The page someone chose is where it opens next time; one that came up by itself isn't a choice.
+    func choose(_ p: Page) {
+        go(to: p)
+        UserDefaults.standard.set(p.rawValue, forKey: "notchPage")
+    }
+    func backToChosen() {
+        let chosen = Page(rawValue: UserDefaults.standard.string(forKey: "notchPage") ?? "") ?? .main
+        if page != chosen { page = chosen }
+    }
     /// Which way the last page change went, so the new page slides in from that side.
     var pageForward = true
-    static let dotsHeight: CGFloat = 20
-    static let pageLimit: CGFloat = 250
+    static let tabsHeight: CGFloat = 44   // the bar and the space above it
+    static let pageLimit: CGFloat = 260
 
     var pages: [Page] {
         var p: [Page] = []
@@ -4709,13 +5424,13 @@ final class NotchState: ObservableObject {
         switch p {
         case .main:
             return (showFocus ? Self.focusHeight : 0) + (showMedia ? Self.mediaHeight : 0) + (showFocus && showMedia ? Self.separator : 0)
-        case .shelf: return Self.shelfHeight
+        case .shelf: return Self.shelfPageHeight
         case .activities: return Self.activityHeight * CGFloat(activityRows)
         case .launcher: return launcherHeight(big: true)
         }
     }
 
-    /// Pages share the tallest one's height: switching never moves the dots out from under the mouse.
+    /// Pages share the tallest one's height: switching never moves the tabs out from under the mouse.
     var pagedHeight: CGFloat { pages.map(pageHeight).max() ?? 0 }
 
     func go(to p: Page) {
@@ -4735,18 +5450,18 @@ final class NotchState: ObservableObject {
         if showMedia { sections.append(Self.mediaHeight) }
         if showShelf { sections.append(Self.shelfHeight) }
         // With nothing else, the "nothing playing" note sits above the buttons.
-        if sections.isEmpty && showLauncher { sections.append(Self.emptyHeight) }
+        if sections.isEmpty && showLauncher { sections.append(Self.emptyNoteHeight) }
         if showLauncher { sections.append(launcherHeight) }
         return sections
     }
 
     var expandedSize: CGSize {
         if mirrorOn { return CGSize(width: Self.width, height: notchH + chrome + Self.mirrorHeight) }
-        if toast != nil { return CGSize(width: Self.width, height: notchH + chrome + Self.toastHeight) }
+        if let toast { return CGSize(width: Self.toastWidth(toast, notch: notchW), height: notchH + chrome + Self.toastHeight) }
         if let q = question { return CGSize(width: Self.width, height: notchH + chrome + Self.questionHeight(q, media: showMedia)) }
         if let r = result { return CGSize(width: Self.width, height: notchH + chrome + Self.resultHeight(r)) }
         if let p = plan { return CGSize(width: Self.width, height: notchH + chrome + Self.planHeight(p)) }
-        if paged { return CGSize(width: Self.width, height: notchH + chrome + pagedHeight + Self.dotsHeight) }
+        if paged { return CGSize(width: Self.width, height: notchH + chrome + pagedHeight + Self.tabsHeight) }
         var sections = stackedSections
         if sections.isEmpty { sections.append(Self.emptyHeight) }
         let h = notchH + chrome + sections.reduce(0, +) + Self.separator * CGFloat(sections.count - 1)
@@ -4760,6 +5475,7 @@ final class NotchState: ObservableObject {
 
     /// `extended`: the collapsed notch grows side pieces (music playing or files on the shelf).
     func size(extended: Bool) -> CGSize {
+        if nusyReply != nil { return replyLayout.size }
         if expanded { return expandedSize }
         return closedSize(extended: extended)
     }
@@ -5414,6 +6130,1691 @@ extension Activity {
     }
 }
 
+// MARK: - Nusy: the little one who lives in the notch
+
+/// Keeps the faces in step. Rest follows user inactivity across the Mac, not background work.
+/// A lightweight elapsed-input-time check needs no keyboard contents or event tap; existing
+/// mouse monitors wake it immediately on movement, clicks and scrolling.
+final class NusyBrain {
+    static let shared = NusyBrain()
+    private let views = NSHashTable<NusyLayerView>.weakObjects()
+    private(set) var sleepy = false
+    var idleSeconds: () -> TimeInterval = {
+        // UInt32.max is Quartz's kCGAnyInputEventType (not exposed as a Swift constant).
+        CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: UInt32.max)!)
+    }
+    /// Its answer is on screen: it doesn't fall asleep over it (someone may be talking without touching the Mac).
+    var conversing: () -> Bool = { false }
+    private var sleepCheck: Timer?
+    private var lastLook: CGPoint?
+    private(set) var expression: NusyExpression = .idle
+    private var expressionReset: DispatchWorkItem?
+    private var expressionID = UUID()
+    static let sleepAfter: TimeInterval = 2 * 60
+
+    /// The closed notch's frame on screen, for the bubble that appears beside it.
+    var notchFrame: NSRect?
+
+    func register(_ v: NusyLayerView) {
+        views.add(v)
+        v.setExpression(expression)
+        checkSleep()
+        v.setSleepy(sleepy)
+        if sleepCheck == nil {
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.checkSleep() }
+            t.tolerance = 0.2
+            RunLoop.main.add(t, forMode: .common)
+            sleepCheck = t
+        }
+    }
+
+    /// Visual activity is not user input: music, timers and agents cannot postpone rest.
+    func poke() { checkSleep() }
+
+    func inputDidResume() { setResting(false) }
+
+    private func setResting(_ on: Bool) {
+        guard on != sleepy else { return }
+        sleepy = on
+        views.allObjects.forEach { $0.setSleepy(on) }
+    }
+
+    private func checkSleep() {
+        if views.allObjects.isEmpty { sleepCheck?.invalidate(); sleepCheck = nil }
+        let elapsed = idleSeconds()
+        setResting(elapsed.isFinite && elapsed >= Self.sleepAfter && expression == .idle && !conversing())
+    }
+
+    /// The cursor in screen coordinates while it's near the notch; nil once it's gone.
+    func cursor(_ p: CGPoint?) {
+        guard p != lastLook else { return }
+        lastLook = p
+        if p != nil { poke() }
+        views.allObjects.forEach { $0.look(at: p) }
+    }
+
+    /// A short, friendly reaction (something finished).
+    func happy() {
+        guard !sleepy, expression != .listening && expression != .thinking else { return }
+        express(.happy)
+    }
+
+    func express(_ next: NusyExpression) {
+        expressionReset?.cancel()
+        expressionID = UUID()
+        let id = expressionID
+        expression = next
+        views.allObjects.forEach { $0.setExpression(next) }
+        checkSleep()
+        if let hold = next.hold {
+            let reset = DispatchWorkItem { [weak self] in
+                guard let self, id == self.expressionID else { return }
+                self.express(.idle)
+            }
+            expressionReset = reset
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold, execute: reset)
+        }
+    }
+
+    /// How loud the voice is while it listens (0 to 1).
+    func voice(_ level: Double) {
+        guard expression == .listening else { return }
+        views.allObjects.forEach { $0.voice(level) }
+    }
+
+    func soundTap(_ cue: NusyCue, index: Int) {
+        views.allObjects.forEach { $0.reactToSoundTap(cue, index: index) }
+    }
+
+    func endListening() {
+        if expression == .listening || expression == .thinking { express(.idle) }
+    }
+
+    /// Whether the mouse is on Nusy's side of a notch (screen coordinates): around it, the whole height, and
+    /// from it to the notch's end, so coming to it from any way is coming to it, not to the notch.
+    func notchHit(_ p: CGPoint, notch: CGRect) -> Bool {
+        views.allObjects.contains { v in
+            guard v.inNotch, let w = v.window, !v.isHiddenOrHasHiddenAncestor else { return false }
+            return Self.zone(of: w.convertToScreen(v.convert(v.bounds, to: nil)), in: notch)?.contains(p) ?? false
+        }
+    }
+    static func zone(of nusy: CGRect, in notch: CGRect) -> CGRect? {
+        guard notch.intersects(nusy) else { return nil }
+        var left = nusy.minX - 10, right = nusy.maxX + 10
+        if nusy.midX > notch.midX { right = notch.maxX + 8 } else { left = notch.minX - 8 }
+        return CGRect(x: left, y: notch.minY - 4, width: right - left, height: notch.height + 8)
+    }
+
+    /// A hello: the mouse came to rest on the notch.
+    func hello() {
+        poke()
+        views.allObjects.forEach { $0.blink() }
+    }
+}
+
+/// Nusy in SwiftUI: sized for the notch (or bigger in Settings), drawn by Core Animation.
+struct NusyView: NSViewRepresentable {
+    var theme: Settings.NusyTheme
+    var motion: Settings.NusyMotion
+    var follow: Bool
+    var height: CGFloat
+    var width: CGFloat { (height * 1.85).rounded() }
+
+    /// A click opens the command bar (the notch and the floating pill; not the previews in Settings).
+    var clickable = false
+
+    func makeNSView(context: Context) -> NusyLayerView { NusyLayerView(frame: NSRect(x: 0, y: 0, width: width, height: height)) }
+    func updateNSView(_ v: NusyLayerView, context: Context) {
+        v.inNotch = clickable
+        v.onClick = clickable && Settings.shared.nusyClick ? { CommandBar.shared.show() } : nil
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        // Reduce Motion stills it; the app's own "minimal" motion keeps blinks, no glances or following.
+        let calm = reduce || Settings.shared.motion == .minimal
+        v.configure(theme: theme, motion: reduce ? .off : (calm && motion == .normal ? .soft : motion), follow: follow && !calm)
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NusyLayerView, context: Context) -> CGSize? {
+        CGSize(width: width, height: height)
+    }
+}
+
+/// A rounded pill and two oval eyes. Between its small gestures nothing moves at all, so the
+/// window server has nothing to redraw: every motion is a one-shot animation, spaced out at
+/// slightly random intervals so it never feels like a loop.
+final class NusyLayerView: NSView {
+    /// `rig` holds the pose (state, hover, press), `act` the gesture going on: each one can change
+    /// without cutting the other short.
+    private let rig = CALayer(), act = CALayer()
+    private let body = CAShapeLayer()
+    private let eyes = CALayer()
+    private var hovered = false, pressed = false
+    private var pose = NusyPose()
+    private var nextSleepBreath: DispatchWorkItem?
+    private let left = CAShapeLayer(), right = CAShapeLayer()
+    private var theme: Settings.NusyTheme = .dark
+    private var motion: Settings.NusyMotion = .soft
+    private var follow = true
+    private var asleep = false
+    private var wakingUntil = Date.distantPast
+    private var expression: NusyExpression = .idle
+    private var cheerful: Bool { expression == .happy }
+    private var canAnimate: Bool {
+        motion != .off && Settings.shared.motion != .minimal
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+    private var nextBlink: DispatchWorkItem?
+    private var nextGlance: DispatchWorkItem?
+    private var lookingAtCursor = false
+    private var eyeOffset = CGPoint.zero
+    private var observers: [NSObjectProtocol] = []
+    private var visibilityObserver: NSObjectProtocol?
+    /// It lives in the notch (the floating pill and the Settings previews don't follow the cursor there).
+    var inNotch = false
+    /// Floating: it can be dragged anywhere; a click (not a drag) calls this.
+    var draggable = false
+    /// Room around the pill (floating): it can stretch like a drop without being cut off.
+    var pad: CGFloat = 0
+    private var lastMouse: NSPoint?
+    var onClick: (() -> Void)? {
+        didSet {
+            setAccessibilityElement(onClick != nil)
+            setAccessibilityRole(onClick == nil ? .image : .button)
+            setAccessibilityLabel("Nusy")
+            setAccessibilityHelp(onClick == nil ? nil : L("nusyClickHelp"))
+        }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        guard let onClick else { return false }
+        blink()
+        onClick()
+        return true
+    }
+    private var dragFrom: (mouse: NSPoint, origin: NSPoint)?
+    private var dragged = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        guard onClick != nil else { return }
+        addTrackingArea(NSTrackingArea(rect: pill.insetBy(dx: -4, dy: -4), options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways], owner: self))
+    }
+    override func mouseEntered(with event: NSEvent) {
+        hovered = true
+        settlePose(.wobbly)
+        if expression == .idle, !asleep { blink() }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        guard !inNotch, let w = window else { return }
+        look(at: w.convertPoint(toScreen: event.locationInWindow))
+    }
+    override func mouseExited(with event: NSEvent) {
+        hovered = false
+        settlePose(.gentle)
+        if !inNotch { look(at: nil) }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        pressed = onClick != nil
+        settlePose(.stiff)
+        dragged = false
+        dragFrom = window.map { (NSEvent.mouseLocation, $0.frame.origin) }
+        lastMouse = NSEvent.mouseLocation
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard draggable, let w = window, let from = dragFrom else { return }
+        let m = NSEvent.mouseLocation
+        let dx = m.x - from.mouse.x, dy = m.y - from.mouse.y
+        if !dragged && hypot(dx, dy) < 3 { return }
+        if !dragged {
+            // Picked up: it swells a little, like a drop lifted off the glass.
+            dragged = true
+            pressed = false
+            settlePose(.gentle)
+            shape(CATransform3DMakeScale(1.08, 1.08, 1), duration: 0.18)
+        }
+        // It follows a beat behind the mouse, smoothly…
+        follow(to: NSPoint(x: from.origin.x + dx, y: from.origin.y + dy), in: w)
+        // …and stretches in the way it's going, the faster the more.
+        let last = lastMouse ?? m
+        lastMouse = m
+        let vx = m.x - last.x, vy = m.y - last.y
+        let speed = min(hypot(vx, vy) / 38, 1) * 0.2
+        let a = atan2(vy, vx)
+        let along = 1.08 + speed, across = 1.08 - speed * 0.55
+        var t = CATransform3DMakeRotation(-a, 0, 0, 1)
+        t = CATransform3DScale(t, along, across, 1)
+        t = CATransform3DRotate(t, a, 0, 0, 1)
+        shape(t, duration: 0.12)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        defer { dragFrom = nil; lastMouse = nil }
+        pressed = false
+        settlePose(.bouncy)
+        if dragged {
+            // Set down: it settles with a soft wobble, then rests.
+            let spring = CASpringAnimation(keyPath: "transform")
+            spring.fromValue = NSValue(caTransform3D: body.presentation()?.transform ?? body.transform)
+            spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+            spring.mass = 0.6
+            spring.stiffness = 240
+            spring.damping = 7
+            spring.duration = spring.settlingDuration
+            for l in [body, eyes] {
+                l.transform = CATransform3DIdentity
+                l.add(spring, forKey: "settle")
+            }
+            return
+        }
+        guard let onClick else { return }
+        blink()
+        onClick()
+    }
+
+    private var target: NSPoint?
+    private var glide: Timer?
+
+    /// Eases the window toward where the mouse took it, ~60 times a second, only until it gets there.
+    private func follow(to point: NSPoint, in w: NSWindow) {
+        target = point
+        guard glide == nil else { return }
+        let t = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak w] timer in
+            guard let self, let w, let goal = self.target else { timer.invalidate(); self?.glide = nil; return }
+            let o = w.frame.origin
+            let dx = goal.x - o.x, dy = goal.y - o.y
+            // Windows sit on whole pixels: the last steps would round to nothing and go on forever.
+            if abs(dx) < 2 && abs(dy) < 2 {
+                w.setFrameOrigin(goal)
+                timer.invalidate(); self.glide = nil; self.target = nil   // the next move starts it again
+                return
+            }
+            w.setFrameOrigin(NSPoint(x: o.x + dx * 0.32, y: o.y + dy * 0.32))
+        }
+        RunLoop.main.add(t, forMode: .common)
+        glide = t
+    }
+
+    /// The pill and its eyes change shape together.
+    private func shape(_ t: CATransform3D, duration: Double) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(duration)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        body.transform = t
+        eyes.transform = CATransform3DConcat(CATransform3DMakeTranslation(eyeOffset.x, eyeOffset.y, 0), t)
+        CATransaction.commit()
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.addSublayer(rig)
+        rig.addSublayer(act)
+        act.addSublayer(body)
+        act.addSublayer(eyes)
+        eyes.addSublayer(left)
+        eyes.addSublayer(right)
+        let ws = NSWorkspace.shared.notificationCenter
+        // Nothing to animate for a sleeping screen.
+        observers.append(ws.addObserver(forName: NSWorkspace.screensDidSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.stop() })
+        observers.append(ws.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.start() })
+        observers.append(ws.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.stop(); self?.paint(); self?.start()
+        })
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit {
+        observers.forEach { NSWorkspace.shared.notificationCenter.removeObserver($0) }
+        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let visibilityObserver { NotificationCenter.default.removeObserver(visibilityObserver) }
+        visibilityObserver = nil
+        if let window {
+            visibilityObserver = NotificationCenter.default.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main) { [weak self] _ in
+                guard let self else { return }
+                if self.visible { self.start() } else { self.stop() }
+            }
+            NusyBrain.shared.register(self)
+            asleep = NusyBrain.shared.sleepy
+            needsLayout = true
+            start()
+            // Pops in, unless it's resting.
+            if canAnimate, visible, !asleep, expression == .idle { NusyGesture.pop(pad > 0 ? 1 : 0.5).play(on: act) }
+        } else {
+            stop()
+        }
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        let scale = window?.backingScaleFactor ?? 2
+        [rig, act, body, eyes, left, right].forEach { $0.contentsScale = scale }
+    }
+
+    func configure(theme: Settings.NusyTheme, motion: Settings.NusyMotion, follow: Bool) {
+        let changed = theme != self.theme || motion != self.motion || follow != self.follow
+        self.theme = theme
+        self.motion = motion
+        self.follow = follow
+        guard changed else { return }
+        if !follow { look(at: nil) }
+        paint()
+        stop()
+        start()
+    }
+
+    // MARK: Drawing
+
+    /// Where the pill is drawn: the whole view, less the room left for stretching.
+    private var pill: CGRect { bounds.insetBy(dx: pad, dy: pad) }
+    private var eyeSize: CGSize { CGSize(width: pill.height * 0.24, height: pill.height * 0.40) }
+
+    override func layout() {
+        super.layout()
+        let b = pill
+        guard b.width > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        // It stands on its lower edge: squashing and stretching happen from there.
+        for l in [rig, act] {
+            l.anchorPoint = CGPoint(x: 0.5, y: 1)
+            l.bounds = CGRect(origin: b.origin, size: b.size)
+            l.position = CGPoint(x: b.midX, y: b.maxY)
+        }
+        // Body and eyes are the pill's size, centered, so they stretch about the middle.
+        body.frame = b
+        body.path = CGPath(roundedRect: CGRect(origin: .zero, size: b.size).insetBy(dx: 0.5, dy: 0.5),
+                           cornerWidth: b.height / 2 - 0.5, cornerHeight: b.height / 2 - 0.5, transform: nil)
+        eyes.frame = b
+        let e = eyeSize, gap = b.height * 0.36, mid = CGPoint(x: b.width / 2, y: b.height / 2)
+        for (eye, x) in [(left, mid.x - gap), (right, mid.x + gap)] {
+            eye.bounds = CGRect(origin: .zero, size: e)
+            eye.position = CGPoint(x: x, y: mid.y)
+        }
+        CATransaction.commit()
+        paint()
+        settlePose(nil)
+        updateTrackingAreas()
+    }
+
+    // MARK: Springs
+
+    /// How far it may move: what fits in the notch, all it likes when it's loose.
+    private var amount: Double {
+        let taste = motion == .soft || Settings.shared.motion == .calm ? 0.75 : Settings.shared.motion == .lively ? 1.15 : 1
+        // In the notch there are about eight points above and below it: the most it may use without being cut.
+        return pad > 0 ? taste : inNotch ? min(1, 1.2 * taste) : 0.8 * taste
+    }
+
+    /// A jump is what would reach the notch's edge first (more so with the mouse on it).
+    private var jump: Double { inNotch && pad == 0 ? min(amount, hovered ? 0.6 : 0.75) : amount }
+    /// How far the eyes wander: a little more in the notch, where they're small.
+    private var wander: Double { Double(pill.height) / 18 * (inNotch && pad == 0 ? 1.35 : 1) }
+
+    /// To how it should stand now, from wherever it is.
+    private func settlePose(_ spring: NusySpring?) {
+        pose = .of(expression, asleep: asleep, hover: hovered, pressed: pressed, height: pill.height, amount: canAnimate ? amount : 0)
+        let from = rig.presentation()?.transform ?? rig.transform, to = pose.transform
+        guard !CATransform3DEqualToTransform(rig.transform, to) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        rig.transform = to
+        CATransaction.commit()
+        guard let spring, canAnimate, visible else { rig.removeAnimation(forKey: "pose"); return }
+        rig.add(spring.animation("transform", from: NSValue(caTransform3D: from), to: NSValue(caTransform3D: to)), forKey: "pose")
+    }
+
+    /// Ends the gesture going on without a jump: it springs back from where it was.
+    private func release() {
+        // Also from where the voice left it, with nothing running.
+        let from = act.presentation()?.transform ?? act.transform
+        act.removeAllAnimations()
+        guard canAnimate, visible, !CATransform3DIsIdentity(from) else { return }
+        act.add(NusySpring.gentle.animation("transform", from: NSValue(caTransform3D: from), to: NSValue(caTransform3D: CATransform3DIdentity)), forKey: "release")
+    }
+
+    private func play(_ g: NusyGesture) {
+        guard canAnimate, visible else { return }
+        act.removeAnimation(forKey: "release")
+        g.play(on: act)
+    }
+
+    /// While it listens, the voice itself moves it (only then: nothing runs otherwise).
+    func voice(_ level: Double) {
+        guard expression == .listening, canAnimate, visible else { return }
+        let l = min(1, max(0, level)) * amount
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.14)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        act.transform = CATransform3DMakeScale(1 + 0.05 * l, 1 + 0.09 * l, 1)
+        for eye in [left, right] { eye.transform = CATransform3DMakeScale(1 + 0.05 * l, 1.18 + 0.16 * l, 1) }
+        CATransaction.commit()
+    }
+
+    private func paint() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let dark = theme == .dark
+        body.fillColor = (dark ? NSColor.black : NSColor.white).cgColor
+        // Dark melts into the notch with just a hairline; light keeps a soft edge.
+        body.strokeColor = (dark ? NSColor(white: 1, alpha: 0.13) : NSColor(white: 0, alpha: 0.14)).cgColor
+        body.lineWidth = 0.8
+        // Floating over windows: a soft shadow under it, drawn from its outline (cheap).
+        body.shadowOpacity = pad > 0 ? 0.35 : 0
+        body.shadowRadius = 6
+        body.shadowOffset = CGSize(width: 0, height: 3)
+        body.shadowColor = NSColor.black.cgColor
+        body.shadowPath = body.path
+        let ink = (dark ? NSColor.white : NSColor.black).cgColor
+        for eye in [left, right] {
+            if cheerful {
+                // Happy: the eyes curve into soft arches.
+                let e = eyeSize
+                let p = CGMutablePath()
+                p.move(to: CGPoint(x: 0, y: e.height * 0.62))
+                p.addQuadCurve(to: CGPoint(x: e.width, y: e.height * 0.62), control: CGPoint(x: e.width / 2, y: e.height * 0.05))
+                eye.path = p
+                eye.fillColor = nil
+                eye.strokeColor = ink
+                eye.lineWidth = max(1.2, e.width * 0.42)
+                eye.lineCap = .round
+            } else {
+                eye.path = CGPath(ellipseIn: CGRect(origin: .zero, size: eyeSize), transform: nil)
+                eye.fillColor = ink
+                eye.strokeColor = nil
+                eye.lineWidth = 0
+            }
+        }
+        CATransaction.commit()
+        settleLids(animated: false)
+    }
+
+    /// Coming back from a rest: the eyes open slowly, not with a bounce.
+    private var restingLids = false
+    /// Fully closed while resting; return gently when input resumes.
+    private func settleLids(animated: Bool) {
+        let previous = [left, right].map { $0.presentation()?.transform ?? $0.transform }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let scales: (CGFloat, CGFloat)
+        switch expression {
+        case .idle: scales = asleep ? (0, 0) : (1, 1)
+        case .listening: scales = (1.18, 1.18)
+        case .thinking: scales = (0.82, 0.95)
+        case .answering: scales = (1.06, 1.06)
+        case .happy: scales = (1, 1)
+        case .confused: scales = (1.1, 0.58)
+        }
+        left.transform = CATransform3DMakeScale(1, scales.0, 1)
+        right.transform = CATransform3DMakeScale(1, scales.1, 1)
+        CATransaction.commit()
+        for (index, eye) in [left, right].enumerated() {
+            eye.removeAnimation(forKey: "restLids")
+            if animated {
+                let opening: CABasicAnimation
+                if asleep || restingLids {
+                    opening = CABasicAnimation(keyPath: "transform")
+                    opening.duration = asleep ? 0.75 : 1.25
+                    opening.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                } else { opening = NusySpring.wobbly.animation("transform", from: nil, to: nil) }
+                opening.fromValue = NSValue(caTransform3D: previous[index])
+                opening.toValue = NSValue(caTransform3D: eye.transform)
+                // The second eye a moment after the first.
+                if index == 1, !asleep, !restingLids { opening.beginTime = eye.convertTime(CACurrentMediaTime(), from: nil) + 0.04; opening.fillMode = .backwards }
+                eye.add(opening, forKey: "restLids")
+            }
+        }
+    }
+
+    // MARK: Behaviour
+
+    private func start() {
+        stop()
+        guard window != nil, canAnimate, visible else { return }
+        if expression == .idle { scheduleBlink(); scheduleGlance(); scheduleSleepBreath() }
+        else { animateExpression() }
+    }
+
+    private func stop() {
+        nextBlink?.cancel(); nextBlink = nil
+        nextGlance?.cancel(); nextGlance = nil
+        nextSleepBreath?.cancel(); nextSleepBreath = nil
+        release()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        act.transform = CATransform3DIdentity
+        CATransaction.commit()
+        for key in ["conversationBreath", "orbitX", "orbitY", "act.transform.translation.x", "act.transform.translation.y"] { eyes.removeAnimation(forKey: key) }
+        left.removeAnimation(forKey: "blink"); right.removeAnimation(forKey: "blink")
+        body.removeAnimation(forKey: "soundTap")
+        eyes.removeAnimation(forKey: "soundTapTilt")
+        eyes.removeAnimation(forKey: "soundTapNod")
+        left.removeAnimation(forKey: "soundTapLids"); right.removeAnimation(forKey: "soundTapLids")
+    }
+
+    private var visible: Bool {
+        guard !isHiddenOrHasHiddenAncestor, let w = window, w.isVisible else { return false }
+        return w.occlusionState.contains(.visible)
+    }
+
+    @discardableResult
+    private func later(_ seconds: TimeInterval, _ work: @escaping () -> Void) -> DispatchWorkItem {
+        let item = DispatchWorkItem(block: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: item)
+        return item
+    }
+
+    private func scheduleBlink() {
+        guard canAnimate, expression == .idle, !asleep else { return }
+        let range: ClosedRange<Double> = asleep ? 14...26 : motion == .normal ? 3...7 : 4.5...9
+        nextBlink = later(.random(in: range)) { [weak self] in
+            guard let self else { return }
+            if self.visible && !self.cheerful {
+                self.blink()
+                // Now and then, a double blink.
+                if !self.asleep, Double.random(in: 0...1) < 0.15 { self.later(0.32) { [weak self] in self?.blink() } }
+            }
+            self.scheduleBlink()
+        }
+    }
+
+    private func scheduleGlance() {
+        guard canAnimate, expression == .idle, !asleep else { return }
+        let range: ClosedRange<Double> = motion == .normal ? 8...18 : 16...38
+        nextGlance = later(.random(in: range)) { [weak self] in
+            guard let self else { return }
+            if self.visible && !self.lookingAtCursor && !self.cheerful { self.live() }
+            self.scheduleGlance()
+        }
+    }
+
+    /// A tiny physical response to an actual audio beat, without changing conversation ownership.
+    func reactToSoundTap(_ cue: NusyCue, index: Int) {
+        guard canAnimate, visible, !asleep else { return }
+        let gentle = motion == .soft || Settings.shared.motion == .calm
+        let strength = gentle ? 0.014 : Settings.shared.motion == .lively ? 0.028 : 0.022
+        body.add(makeSoundSqueeze(strength: strength), forKey: "soundTap")
+        let nod = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        nod.values = [0, Double(pill.height) * (gentle ? 0.014 : 0.022), 0]
+        nod.keyTimes = [0, 0.3, 1]
+        nod.duration = 0.16
+        nod.isAdditive = true
+        nod.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut)]
+        eyes.add(nod, forKey: "soundTapNod")
+        if (cue == .call && index == 1) || (cue == .complete && index == 2) {
+            left.removeAnimation(forKey: "blink"); right.removeAnimation(forKey: "blink")
+            for eye in [left, right] {
+                let open = Double(eye.transform.m22)
+                let lids = CAKeyframeAnimation(keyPath: "transform.scale.y")
+                lids.values = [open, open * (cue == .complete ? 0.65 : 0.4), open]
+                lids.keyTimes = [0, 0.35, 1]
+                lids.duration = 0.15
+                lids.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut)]
+                eye.add(lids, forKey: "soundTapLids")
+            }
+        } else if cue == .clarify && index == 1 {
+            let tilt = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            tilt.values = [0, gentle ? 0.025 : 0.04, 0]
+            tilt.keyTimes = [0, 0.4, 1]
+            tilt.duration = 0.18
+            tilt.isAdditive = true
+            tilt.timingFunctions = [.init(name: .easeInEaseOut), .init(name: .easeInEaseOut)]
+            eyes.add(tilt, forKey: "soundTapTilt")
+        }
+    }
+
+    private func makeSoundSqueeze(strength: Double) -> CAKeyframeAnimation {
+        let animation = CAKeyframeAnimation(keyPath: "transform.scale.y")
+        animation.values = [1, 1 - min(0.03, max(0, strength)), 1]
+        animation.keyTimes = [0, 0.3, 1]
+        animation.duration = 0.16
+        animation.timingFunctions = [.init(name: .easeOut), .init(name: .easeInEaseOut)]
+        return animation
+    }
+
+    /// A gentle squeeze of both eyes.
+    func blink() {
+        guard canAnimate, expression == .idle, !asleep, Date() >= wakingUntil else { return }
+        for (n, eye) in [left, right].enumerated() {
+            for p in NusyGesture.blink(open: Double(eye.transform.m22)).parts {
+                let a = CAKeyframeAnimation(keyPath: p.keyPath)
+                a.values = p.values
+                a.duration = p.duration
+                if n == 1 { a.beginTime = eye.convertTime(CACurrentMediaTime(), from: nil) + 0.012 }
+                eye.add(a, forKey: "blink")
+            }
+        }
+    }
+
+    /// Small signs of life, never the same twice: it looks, leans, stretches, breathes or hops.
+    private func live() {
+        let h = Double(pill.height), k = amount, s = wander
+        switch Double.random(in: 0...1) {
+        case ..<0.45: glance()
+        case ..<0.62: NusyGesture.around(1.5 * s).play(on: eyes)
+        case ..<0.78: play(.breath(k))
+        case ..<0.9:
+            play(.stretch(h, k))
+            later(0.25) { [weak self] in self?.blink() }
+        default: if motion == .normal { play(.hop(h, jump * 0.6)) } else { glance() }
+        }
+    }
+
+    /// A look to one side, a pause, and back; the body leans a little behind the eyes.
+    private func glance() {
+        let h = Double(pill.height), s = wander, side: Double = Bool.random() ? 1 : -1
+        let hold = Double.random(in: 0.7...1.6)
+        NusyGesture.look(side * .random(in: 1.0...1.7) * s, .random(in: -0.4...0.4) * s, hold: hold).play(on: eyes)
+        later(0.09) { [weak self] in
+            guard let self, self.expression == .idle, !self.asleep else { return }
+            self.play(.lean(side, h, self.amount, hold: hold))
+        }
+    }
+
+    /// Asleep, a breath now and then.
+    private func scheduleSleepBreath() {
+        guard canAnimate, expression == .idle, asleep else { return }
+        nextSleepBreath = later(.random(in: 9...14)) { [weak self] in
+            guard let self else { return }
+            if self.visible { self.play(.breath(self.amount * 0.8)) }
+            self.scheduleSleepBreath()
+        }
+    }
+
+    /// The eyes lean, just a little, toward the cursor; back to center when it's gone.
+    func look(at screenPoint: CGPoint?) {
+        guard expression == .idle else { return }
+        // Loose, it looks at the mouse that is on it, whatever the setting for the notch.
+        guard follow || !inNotch, inNotch || hovered, canAnimate, !asleep, let w = window, let p = screenPoint else {
+            if lookingAtCursor { lookingAtCursor = false; moveEyes(.zero, duration: 0.6) }
+            return
+        }
+        let me = w.convertToScreen(convert(bounds, to: nil))
+        let dx = p.x - me.midX, dy = p.y - me.midY
+        let reach = pill.height / 18 * 1.6
+        let d = max(1, hypot(dx, dy))
+        // Quarter-point steps: small moves of the mouse don't restart the animation.
+        let step: (CGFloat) -> CGFloat = { ($0 * 4).rounded() / 4 }
+        let pull = min(1, d / 80)
+        let target = CGPoint(x: step(dx / d * reach * pull), y: step(-dy / d * reach * 0.6 * pull))
+        lookingAtCursor = true
+        for key in ["act.transform.translation.x", "act.transform.translation.y"] { eyes.removeAnimation(forKey: key) }
+        moveEyes(target, duration: 0.28)
+    }
+
+    private func moveEyes(_ to: CGPoint, duration: Double) {
+        guard to != eyeOffset else { return }
+        eyeOffset = to
+        let from = eyes.presentation()?.transform ?? eyes.transform, next = CATransform3DMakeTranslation(to.x, to.y, 0)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        eyes.transform = next
+        CATransaction.commit()
+        guard canAnimate, visible else { return }
+        // Stiffer for a quick look, softer to let go.
+        let spring = duration < 0.4 ? NusySpring(stiffness: 240, damping: 20) : .gentle
+        eyes.add(spring.animation("transform", from: NSValue(caTransform3D: from), to: NSValue(caTransform3D: next)), forKey: "gaze")
+    }
+
+    func setSleepy(_ on: Bool) {
+        guard expression == .idle, on != asleep else { return }
+        asleep = on
+        wakingUntil = !on && canAnimate ? Date().addingTimeInterval(1.25) : .distantPast
+        if on { look(at: nil) }
+        restingLids = true
+        settleLids(animated: canAnimate)
+        restingLids = false
+        stop()
+        start()
+        settlePose(.slow)
+        // Waking up, a good stretch.
+        if !on { play(.stretch(Double(pill.height), amount)) }
+    }
+
+    func setExpression(_ next: NusyExpression) {
+        guard next != expression else { return }
+        stop()
+        left.removeAnimation(forKey: "restLids"); right.removeAnimation(forKey: "restLids")
+        expression = next
+        if next != .idle { asleep = false }
+        lookingAtCursor = false
+        let lids = [left, right].map { $0.presentation()?.transform ?? $0.transform }
+        paint()
+        if canAnimate, visible {
+            // The lids spring from how they were.
+            for (n, eye) in [left, right].enumerated() where !cheerful {
+                let a = NusySpring.wobbly.animation("transform", from: NSValue(caTransform3D: lids[n]), to: NSValue(caTransform3D: eye.transform))
+                if n == 1 { a.beginTime = eye.convertTime(CACurrentMediaTime(), from: nil) + 0.04; a.fillMode = .backwards }
+                eye.add(a, forKey: "restLids")
+            }
+        }
+        settlePose(next == .idle ? .gentle : .wobbly)
+        let h = pill.height
+        let gaze: CGPoint
+        switch next {
+        case .thinking: gaze = CGPoint(x: h * 0.08, y: -h * 0.06)
+        case .confused: gaze = CGPoint(x: -h * 0.035, y: 0)
+        default: gaze = .zero
+        }
+        moveEyes(gaze, duration: 0.24)
+        setAccessibilityElement(true)
+        setAccessibilityLabel(L("nusyExpression." + next.rawValue))
+        start()
+    }
+
+    /// Core Animation owns these few layers; no per-frame timer or audio sampling.
+    private func animateExpression() {
+        guard canAnimate, visible else { return }
+        let h = Double(pill.height), k = amount
+        switch expression {
+        case .listening:
+            play(.perk(h, k))
+            let breath = CAKeyframeAnimation(keyPath: "transform.scale")
+            breath.values = [1, 1.035, 1]
+            breath.keyTimes = [0, 0.5, 1]
+            breath.duration = 1.8
+            breath.repeatCount = .infinity
+            breath.timingFunctions = [.init(name: .easeInEaseOut), .init(name: .easeInEaseOut)]
+            eyes.add(breath, forKey: "conversationBreath")
+        case .thinking:
+            // The eyes go round, looking for it, and the body sways a beat behind.
+            let n = 24, orbit = (0...n).map { Double($0) / Double(n) * 2 * .pi }
+            loop(eyes, "orbitX", "transform.translation.x", orbit.map { sin($0) * 0.075 * h }, 1.9)
+            loop(eyes, "orbitY", "transform.translation.y", orbit.map { -cos($0) * 0.045 * h }, 1.9)
+            loop(act, "sway", "transform.rotation.z", orbit.map { sin($0 - 0.6) * 0.045 * k }, 1.9)
+            loop(act, "swayY", "transform.scale.y", orbit.map { 1 + sin($0 * 2) * 0.018 * k }, 1.9, additive: false)
+        case .confused: play(.shake(h, k))
+        case .happy: play(.hop(h, jump, times: 2))
+        case .answering: play(.tell(h, k))
+        case .idle: break
+        }
+    }
+
+    private func loop(_ layer: CALayer, _ key: String, _ path: String, _ values: [Double], _ seconds: Double, additive: Bool = true) {
+        let a = CAKeyframeAnimation(keyPath: path)
+        a.values = values
+        a.duration = seconds
+        a.repeatCount = .infinity
+        a.isAdditive = additive
+        layer.add(a, forKey: key)
+    }
+}
+
+/// "Ensinar meu jeito de falar": you say its name a few times, it writes down how the recognizer
+/// heard *your* voice each time, and the listener accepts exactly those forms from then on.
+final class NusyTrainer: ObservableObject {
+    static let shared = NusyTrainer()
+    static let rounds = 5
+    /// Taught everyday words only count at the beginning of a phrase.
+    static let everyday: Set<String> = ["nao", "no", "use", "uso", "usa", "sim", "e", "o", "a", "um", "uma", "de", "do", "da", "que",
+                                        "isso", "esse", "essa", "luzes", "musica", "doze", "12", "nossa", "nos", "oi", "ola", "nunca", "not"]
+
+    enum Step: Equatable { case idle, authorizing, listening, heard(String), missed, failed(String), done }
+    @Published private(set) var step: Step = .idle
+    @Published private(set) var round = 0
+    @Published private(set) var live = ""
+    @Published private(set) var learnedNow: [String] = []
+
+    static var learned: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "nusyLearned") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "nusyLearned") }
+    }
+
+    /// Preserve the whole name, including split spellings; never teach a truncated sentence.
+    static func form(_ text: String) -> String? {
+        var words = CommandReader.fold(text).components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        if let first = words.first, ["ei", "hey"].contains(first) { words.removeFirst() }
+        guard (1...2).contains(words.count) else { return nil }
+        return words.joined(separator: " ")
+    }
+
+    var active: Bool {
+        switch step {
+        case .authorizing, .listening, .heard, .missed: return true
+        default: return false
+        }
+    }
+
+    private var engine: AVAudioEngine { NusyAudioCapture.shared.engine }
+    private var recognizer: SFSpeechRecognizer?
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var quiet: DispatchWorkItem?
+    private var giveUp: DispatchWorkItem?
+    private var advance: DispatchWorkItem?
+    private var forms: [String] = []
+    private var sessionID = UUID()
+    private var listenID = UUID()
+    private var tapped = false
+    private var interruptions: [NSObjectProtocol] = []
+
+    private func watchInterruptions() {
+        guard interruptions.isEmpty else { return }
+        let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            interruptions.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                if self?.active == true { self?.fail(L("teachInterrupted")) }
+            })
+        }
+        interruptions.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            if self?.step == .listening { self?.fail(L("teachInterrupted")) }
+        })
+    }
+
+    func begin() {
+        guard Settings.shared.nusyEnabled, Settings.shared.nusyWake, !active, !VoiceInput.shared.listening, !NusyVoiceLearning.shared.active else { return }
+        sessionID = UUID()
+        let id = sessionID
+        learnedNow = []
+        forms = []
+        round = 0
+        live = ""
+        step = .authorizing
+        watchInterruptions()
+        NusyWake.shared.pause(true)
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                guard id == self.sessionID else { return }
+                guard status == .authorized else { self.fail(L("voiceNoSpeech")); return }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in
+                    DispatchQueue.main.async {
+                        guard id == self.sessionID else { return }
+                        if ok { self.next() } else { self.fail(L("voiceNoMic")) }
+                    }
+                }
+            }
+        }
+    }
+
+    func cancel() {
+        sessionID = UUID()
+        advance?.cancel(); advance = nil
+        stopListening()
+        step = .idle
+        NusyBrain.shared.endListening()
+        forms = []
+        NusyWake.shared.pause(false)
+    }
+
+    func forget() {
+        Self.learned = []
+        learnedNow = []
+        objectWillChange.send()
+    }
+
+    func remove(_ form: String) {
+        Self.learned.removeAll { $0 == form }
+        learnedNow.removeAll { $0 == form }
+        objectWillChange.send()
+    }
+
+    func retry() {
+        guard step == .missed else { return }
+        listen()
+    }
+
+    private func fail(_ message: String) {
+        sessionID = UUID()
+        advance?.cancel(); advance = nil
+        stopListening()
+        step = .failed(message)
+        NusyBrain.shared.express(.confused)
+        NusyWake.shared.pause(false)
+    }
+
+    private func next() {
+        guard round < Self.rounds else { finish(); return }
+        round += 1
+        listen()
+    }
+
+    private func listen() {
+        stopListening()
+        live = ""
+        guard let r = SFSpeechRecognizer(locale: NusyWake.shared.recognitionLocale), r.isAvailable else { fail(L("voiceUnavailable")); return }
+        guard r.supportsOnDeviceRecognition else { fail(L("wakeNoDevice")); return }
+        recognizer = r
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        req.requiresOnDeviceRecognition = true
+        req.contextualStrings = NusyWake.recognitionHints
+        request = req
+        do {
+            try NusyAudioCapture.shared.subscribe("text-training", priority: 20) { buffer, _, _ in req.append(buffer) }
+            tapped = true
+        } catch { fail(L("voiceNoMic")); return }
+        step = .listening
+        NusyBrain.shared.express(.listening)
+        let id = listenID
+        task = r.recognitionTask(with: req) { [weak self] result, error in
+            DispatchQueue.main.async {
+                guard let self, id == self.listenID, self.step == .listening else { return }
+                if let result {
+                    self.live = result.bestTranscription.formattedString
+                    self.quiet?.cancel()
+                    let text = self.live
+                    if result.isFinal { self.take(text); return }
+                    let q = DispatchWorkItem { [weak self] in
+                        guard let self, id == self.listenID else { return }
+                        self.take(text)
+                    }
+                    self.quiet = q
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: q)
+                }
+                if error != nil {
+                    if self.live.isEmpty { self.fail(L("voiceUnavailable")) } else { self.take(self.live) }
+                }
+            }
+        }
+        let g = DispatchWorkItem { [weak self] in
+            guard let self, id == self.listenID, self.step == .listening else { return }
+            if self.live.isEmpty {
+                self.stopListening()
+                self.step = .missed
+                NusyBrain.shared.express(.confused)
+            } else { self.take(self.live) }
+        }
+        giveUp = g
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: g)
+    }
+
+    private func take(_ text: String) {
+        guard step == .listening else { return }
+        stopListening()
+        guard let form = Self.form(text) else { step = .missed; NusyBrain.shared.express(.confused); return }
+        if !forms.contains(form) { forms.append(form) }
+        step = .heard(text)
+        NusyBrain.shared.express(.happy)
+        let id = sessionID
+        let n = DispatchWorkItem { [weak self] in
+            guard let self, id == self.sessionID, case .heard = self.step else { return }
+            self.next()
+        }
+        advance = n
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: n)
+    }
+
+    private func finish() {
+        // New forms take priority when teaching again; duplicates don't use a slot.
+        Self.learned = Array((forms + Self.learned.filter { !forms.contains($0) }).prefix(24))
+        learnedNow = forms
+        step = .done
+        NusyBrain.shared.express(.happy)
+        NusyWake.shared.pause(false)
+    }
+
+    private func stopListening() {
+        listenID = UUID()
+        quiet?.cancel(); quiet = nil
+        giveUp?.cancel(); giveUp = nil
+        NusyAudioCapture.shared.unsubscribe("text-training")
+        task?.cancel(); task = nil
+        request?.endAudio(); request = nil
+        tapped = false
+        recognizer = nil
+    }
+}
+
+/// The teaching flow, inside Settings → Appearance → Nusy.
+struct NusyTeachView: View {
+    @ObservedObject var trainer = NusyTrainer.shared
+    @ObservedObject var settings = Settings.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch trainer.step {
+            case .idle:
+                HStack {
+                    Button { trainer.begin() } label: { Label(L("teachStart"), systemImage: "waveform.badge.mic") }
+                        .controlSize(.small)
+                        .disabled(!settings.nusyEnabled || !settings.nusyWake)
+                    if !NusyTrainer.learned.isEmpty {
+                        Text(L("teachKnown", NusyTrainer.learned.count)).font(.system(size: 10.5)).foregroundColor(.secondary)
+                    }
+                }
+            case .authorizing:
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(L("teachAuthorizing")).font(.system(size: 11))
+                    Spacer()
+                    Button(L("cancel")) { trainer.cancel() }.controlSize(.small)
+                }
+            case .failed(let message):
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(message, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundColor(.orange)
+                    HStack {
+                        Button(L("teachStart")) { trainer.begin() }.controlSize(.small)
+                            .disabled(!settings.nusyEnabled || !settings.nusyWake)
+                        Button(L("cancel")) { trainer.cancel() }.controlSize(.small)
+                    }
+                }
+            case .listening, .heard, .missed:
+                HStack(spacing: 10) {
+                    Image(systemName: trainer.step == .listening ? "waveform" : trainer.step == .missed ? "ear.trianglebadge.exclamationmark" : "checkmark.circle.fill")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(trainer.step == .missed ? .orange : trainer.step == .listening ? SettingsInk.accent : .green)
+                        .symbolEffect(.variableColor.iterative, isActive: trainer.step == .listening)
+                        .frame(width: 24)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(trainer.step == .missed ? L("teachMissed") : L("teachSay", trainer.round, NusyTrainer.rounds))
+                            .font(.system(size: 13, weight: .semibold))
+                        Text(trainer.step == .missed || trainer.live.isEmpty ? L("teachHint") : "“\(trainer.live)”")
+                            .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    if trainer.step == .missed {
+                        Button(L("teachRetry")) { trainer.retry() }.controlSize(.small)
+                    }
+                    Button(L("cancel")) { trainer.cancel() }.controlSize(.small)
+                }
+            case .done:
+                VStack(alignment: .leading, spacing: 6) {
+                    Label(L("teachDone"), systemImage: "checkmark.seal.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(.green)
+                    Text(L("teachLearned") + " " + trainer.learnedNow.prefix(8).map { "“\($0)”" }.joined(separator: ", "))
+                        .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Button(L("teachAgain")) { trainer.begin() }.controlSize(.small)
+                            .disabled(!settings.nusyEnabled || !settings.nusyWake)
+                        Button(L("ok")) { trainer.cancel() }.controlSize(.small)
+                    }
+                }
+            }
+            if !trainer.active && !NusyTrainer.learned.isEmpty {
+                DisclosureGroup(L("teachManage")) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(Set(NusyTrainer.learned)).sorted(), id: \.self) { form in
+                            HStack {
+                                Text("“\(form)”").font(.system(size: 12))
+                                Spacer()
+                                Button { trainer.remove(form) } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.borderless)
+                                    .help(L("teachDelete", form))
+                                    .accessibilityLabel(L("teachDelete", form))
+                            }
+                        }
+                        Button(L("teachForget")) { trainer.forget() }.controlSize(.small)
+                        Text(L("teachAmbiguous")).font(.system(size: 10.5)).foregroundColor(.secondary)
+                    }.padding(.top, 6)
+                }
+            }
+        }
+        .padding(.leading, 2)
+        .onChange(of: settings.nusyWake) { _, on in if !on && trainer.active { trainer.cancel() } }
+        .onChange(of: settings.nusyEnabled) { _, on in if !on && trainer.active { trainer.cancel() } }
+        .onDisappear { if trainer.active { trainer.cancel() } }
+    }
+}
+
+/// Speech grows from the notch; the floating mascot keeps its separate reply bubble.
+enum NusySounds {
+    static func play(_ cue: NusyCue) {
+        let settings = Settings.shared
+        NusySound.shared.play(cue, enabled: settings.nusyEnabled && settings.nusySounds, volume: Float(settings.nusySoundVolume)) { index in
+            NusyBrain.shared.soundTap(cue, index: index)
+        }
+    }
+}
+
+final class NusyBubble {
+    static let shared = NusyBubble()
+    private static var preferredAt = Date.distantPast
+    private static weak var preferredNow: NSScreen?
+    /// For the notch's tick: every display asks several times a second, and it rarely changes.
+    static var recentPreferredScreen: NSScreen? {
+        if preferredNow == nil || Date().timeIntervalSince(preferredAt) > 0.5 { preferredNow = preferredScreen; preferredAt = Date() }
+        return preferredNow
+    }
+    static var preferredScreen: NSScreen? {
+        let screens = NSScreen.screens
+        let id = NusyReplyLayout.preferredDisplay(screens.map { .init(id: $0.displayID, hasNotch: $0.hasNotch) },
+            main: NSScreen.main?.displayID, showOnAllScreens: Settings.shared.showOnAllScreens)
+        return screens.first(where: { $0.displayID == id }) ?? NSScreen.main
+    }
+    private var panel: NSPanel?
+    private var thoughtPanel: NSPanel?
+    private var thoughtView: NusyThoughtBubbleView?
+    private var face: NusyLayerView?
+    private let label = NSTextField(wrappingLabelWithString: "")
+    private var hide: DispatchWorkItem?
+    private var presentationID = UUID()
+    private var active = false
+    private var shownAt = Date.distantPast
+    private var mouseAtShow = NSPoint.zero
+    private let presentationLog = Logger(subsystem: "io.github.notchuser", category: "conversation")
+    private var text = ""
+    private var sources: [NusySource] = []
+    /// What can be done about the answer, as buttons under it.
+    private(set) var actions: [NusyAction] = []
+    private weak var host: NotchState?
+    private weak var hostWindow: NSWindow?
+    private var display: CGDirectDisplayID?
+    private var docked = false
+    var isPresented: Bool { active }
+    private(set) var isProcessing = false
+    var presentationToken: UUID { presentationID }
+    var displayedText: String { text }
+
+    /// How long an answer stays: enough to read it, never long. Resting the mouse on it holds it.
+    static func reading(_ text: String) -> TimeInterval { min(9, max(3, 1.6 + Double(text.count) / 30)) }
+
+    /// Where the reply is on screen now.
+    private var surface: NSRect? {
+        if let p = [thoughtPanel, panel].compactMap({ $0 }).first(where: \.isVisible) { return p.frame }
+        guard let host, host.nusyReply != nil, let s = hostWindow?.screen else { return nil }
+        let size = host.replyLayout.size
+        return NSRect(x: s.frame.midX - size.width / 2, y: s.frame.maxY - size.height, width: size.width, height: size.height)
+    }
+    private func scheduleHide(_ seconds: TimeInterval) {
+        hide?.cancel()
+        let h = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            // Being read: held while the mouse (moved there on purpose) is on it, for half a minute at most.
+            let mouse = NSEvent.mouseLocation
+            if mouse != self.mouseAtShow, self.surface?.contains(mouse) == true, Date().timeIntervalSince(self.shownAt) < 30 {
+                self.scheduleHide(0.8)
+            } else { self.dismiss("time") }
+        }
+        hide = h
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: h)
+    }
+
+    /// A click on the reply puts it away, whatever it was doing.
+    func closeByClick() {
+        guard active else { return }
+        NusySimpleWake.shared.forgetCall()
+        dismiss("click")
+    }
+
+    /// Register the actual notch surface. The docked conversation creates no extra window.
+    func updateAnchor(state: NotchState, window: NSWindow, screen: NSScreen) {
+        let nextDocked = Settings.shared.nusyInNotch && window.isVisible
+        let changed = host !== state || hostWindow !== window || display != screen.displayID || docked != nextDocked
+        if host !== state { host?.nusyReply = nil }
+        host = state; hostWindow = window; display = screen.displayID
+        docked = nextDocked
+        if changed && active, !presentInNotch() { presentFloating() }
+    }
+
+    private func presentInNotch() -> Bool {
+        guard Settings.shared.nusyInNotch, hostWindow?.isVisible == true, let host else {
+            self.host?.nusyReply = nil
+            return false
+        }
+        if host.nusySources != sources { host.nusySources = sources }
+        if host.nusyActions != actions { host.nusyActions = actions }
+        if host.nusyReply != text { host.nusyReply = text }
+        panel?.orderOut(nil)
+        thoughtPanel?.orderOut(nil)
+        return true
+    }
+
+    func refreshFloatingAnchor() {
+        guard active, !presentInNotch() else { return }
+        presentFloating()
+    }
+
+    private func presentFloating(expression: NusyExpression? = nil) {
+        if let mascot = NusyFloat.shared.bodyFrame,
+           let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: mascot.midX, y: mascot.midY)) }) ?? NSScreen.main {
+            presentThought(near: mascot, screen: screen, listening: expression == .listening)
+            return
+        }
+        thoughtPanel?.orderOut(nil)
+        guard let screen = NSScreen.screens.first(where: { $0.displayID == display }) ?? NSScreen.main else { return }
+        if panel == nil {
+            let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 220, height: 42), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false; p.backgroundColor = .clear; p.level = .statusBar
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            let box = NusyClickView(frame: p.contentView!.bounds)
+            box.onClick = { [weak self] in self?.closeByClick() }
+            box.wantsLayer = true
+            box.layer?.backgroundColor = NSColor.black.cgColor
+            box.layer?.cornerRadius = 17
+            box.layer?.borderColor = NSColor(white: 1, alpha: 0.14).cgColor
+            box.layer?.borderWidth = 0.8
+            let f = NusyLayerView(frame: NSRect(x: 8, y: 7, width: 37, height: 20))
+            box.addSubview(f)
+            label.font = NusyBubbleLayout.font; label.textColor = .white
+            label.lineBreakMode = .byWordWrapping; label.maximumNumberOfLines = 0
+            box.addSubview(label)
+            p.contentView = box; panel = p; face = f
+        }
+        guard let p = panel else { return }
+        let measured = NusyBubbleLayout.measure(text, availableWidth: screen.visibleFrame.width)
+        let anchor = NusyBrain.shared.notchFrame
+        let x = max(screen.visibleFrame.minX + 8, min((anchor?.maxX ?? screen.frame.midX) + 8, screen.visibleFrame.maxX - measured.size.width - 8))
+        let y = max(screen.visibleFrame.minY + 8, screen.frame.maxY - measured.size.height)
+        p.setFrame(NSRect(origin: NSPoint(x: x, y: y), size: measured.size), display: true)
+        p.contentView?.frame = NSRect(origin: .zero, size: measured.size)
+        label.attributedStringValue = NusyBubbleLayout.attributed(text)
+        label.toolTip = text; label.frame = measured.textFrame
+        face?.configure(theme: .dark, motion: Settings.shared.nusyMotion == .off ? .off : .soft, follow: false)
+        face?.setFrameOrigin(NSPoint(x: 8, y: measured.size.height - 30))
+        if !p.isVisible { p.alphaValue = expression == .listening ? 1 : 0 }
+        p.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { $0.duration = expression == .listening ? 0 : 0.2; p.animator().alphaValue = 1 }
+    }
+
+    private func presentThought(near mascot: CGRect, screen: NSScreen, listening: Bool) {
+        if thoughtPanel == nil {
+            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.title = "Nusy"
+            p.isOpaque = false; p.backgroundColor = .clear; p.level = .statusBar
+            p.hasShadow = false; p.isReleasedWhenClosed = false
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            let view = NusyThoughtBubbleView(frame: .zero)
+            view.onClick = { [weak self] in self?.closeByClick() }
+            p.contentView = view; thoughtPanel = p; thoughtView = view
+        }
+        guard let p = thoughtPanel else { return }
+        let placement = NusyThoughtLayout.place(text, mascot: mascot, visible: screen.visibleFrame, actions: actions)
+        let appearing = !p.isVisible
+        p.setFrame(placement.frame, display: true)
+        thoughtView?.update(text, placement: placement, sources: sources, actions: actions)
+        // A click closes it; long replies can still be scrolled, and their text selected.
+        p.ignoresMouseEvents = false
+        panel?.orderOut(nil)
+        if appearing { p.alphaValue = 0 }
+        p.orderFrontRegardless()
+        if appearing {
+            let still = listening || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || Settings.shared.nusyMotion == .off
+            NSAnimationContext.runAnimationGroup { $0.duration = still ? 0 : 0.12; p.animator().alphaValue = 1 }
+        }
+    }
+
+    func show(_ answer: String, linger: TimeInterval? = nil, expression: NusyExpression? = nil, sources: [NusySource] = []) {
+        self.sources = sources
+        actions = []
+        // The sites an answer came from, each one a link.
+        let text = sources.isEmpty ? answer : answer + "\n" + L(sources.count == 1 ? "source" : "sources") + " " + sources.map(\.host).joined(separator: " · ")
+        if let expression { NusyBrain.shared.express(expression) }
+        let wasActive = active
+        presentationID = UUID(); active = true; self.text = text
+        isProcessing = expression == .thinking
+        hide?.cancel()
+        let embedded = presentInNotch()
+        if !wasActive || expression != nil {
+            presentationLog.notice("reply: show embedded=\(embedded, privacy: .public) screen=\(self.display ?? 0, privacy: .public) host=\(self.host != nil, privacy: .public)")
+        }
+        if !embedded { presentFloating(expression: expression) }
+        shownAt = Date(); mouseAtShow = NSEvent.mouseLocation
+        if let linger { scheduleHide(linger) }
+    }
+
+    func done(_ text: String, linger: TimeInterval = 1.4, expression: NusyExpression = .happy, sound: Bool = true, sources: [NusySource] = []) {
+        show(text, linger: linger, expression: expression, sources: sources)
+        if sound { NusySounds.play(expression == .confused ? .clarify : .complete) }
+        NusySimpleWake.shared.answered()
+    }
+
+    /// It's listening on, without the name: shown by a small light, and the answer stays meanwhile.
+    func hearing(_ on: Bool, for seconds: TimeInterval = 0) {
+        host?.nusyHearing = on && active
+        if on, active, actions.isEmpty { scheduleHide(max(seconds + 0.6, 3)) }
+    }
+
+    /// Buttons for the answer being shown now; it waits longer for a click.
+    func offer(_ list: [NusyAction], wait: TimeInterval = 18) {
+        guard active, !isProcessing, !list.isEmpty else { return }
+        actions = list
+        if !presentInNotch() { presentFloating() }
+        shownAt = Date()
+        scheduleHide(wait)
+    }
+
+    /// An answer as it's being written: the same presentation, only more of it. Nothing is said until it's done.
+    func progress(_ partial: String, ticket: UUID) {
+        guard active, ticket == presentationID, isProcessing, !partial.isEmpty, partial != text else { return }
+        text = partial; sources = []; actions = []
+        if !presentInNotch() { presentFloating() }
+    }
+
+    func dismiss(_ origin: String = #function) {
+        if active { presentationLog.notice("reply: dismiss from \(origin, privacy: .public)") }
+        NusyAI.shared.cancel()
+        hide?.cancel()
+        active = false
+        isProcessing = false
+        presentationID = UUID()
+        host?.nusyReply = nil
+        host?.nusyHearing = false
+        NusyBrain.shared.endListening()
+        let id = presentationID
+        for p in [panel, thoughtPanel].compactMap({ $0 }) where p.isVisible {
+            NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; p.animator().alphaValue = 0 }, completionHandler: {
+                if id == self.presentationID { p.orderOut(nil) }
+            })
+        }
+    }
+}
+
+/// "Nusy, open Spotify": listens for its name all the time (on the Mac only, never sent anywhere),
+/// then takes what follows as a command. Off unless turned on: the microphone stays in use.
+final class NusyWake {
+    static let shared = NusyWake()
+    /// Called when the name is heard (the AI stops whatever it was doing).
+    var onWake: (() -> Void)?
+    private var observers: [NSObjectProtocol] = []
+    private var paused = false
+    private var suspensions: Set<Notification.Name> = []
+    private var suspended: Bool { !suspensions.isEmpty }
+    private var command = ""
+    private let log = Logger(subsystem: "io.github.notchuser", category: "voice")
+    // The hearing itself is NusySimpleWake's. What stays here: the name and how it's written, starting and
+    // stopping with the settings, sleep and the command bar's microphone, and doing what was asked.
+
+    /// "Nusy" is said "nuzi": the recognizer writes it many ways ("Nuzi", "Nusi", "Nu zi", "Noosy"…).
+    /// Returns where the command starts (after the name), or nil if the name isn't there.
+    static func afterName(_ text: String) -> String? { nameMatch(text)?.rest }
+
+    /// Called again in the middle of what's being written: what follows the last call. `alone`: while it's
+    /// answering, a clear name is enough, without the "Ei" (said anywhere else it would be just a word).
+    static func recall(_ text: String, alone: Bool) -> String? {
+        let ranges = tokenizer.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        let words = ranges.map { CommandReader.fold(String(text[$0])) }
+        let learned = Set(NusyTrainer.learned.compactMap(NusyTrainer.form))
+        func size(at i: Int, greeted: Bool) -> Int {
+            if i + 1 < words.count, words[i] == "nu", ["zi", "si"].contains(words[i + 1]) { return 2 }
+            if singleNames.contains(words[i]) || learned.contains(words[i]) || ["muse", "muzi", "musi", "uzi", "luzi", "iuzi"].contains(words[i]) { return 1 }
+            return (greeted || i == 0) && afterEi.contains(words[i]) ? 1 : 0
+        }
+        for i in words.indices.reversed() {
+            let greeted = i > 0 && greetings.contains(words[i - 1])
+            guard greeted || alone else { continue }
+            let n = size(at: i, greeted: greeted)
+            guard n > 0 else { continue }
+            let skip = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            return String(text[ranges[i + n - 1].upperBound...].drop { $0.unicodeScalars.allSatisfy(skip.contains) }).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return nil
+    }
+
+    private static let singleNames = ["nusy", "nuzi", "nusi", "nuzy", "nuzzi", "noosy", "noozy", "nozi", "nuse", "nuze"]
+    private static let defaultNames = singleNames + ["nu zi", "nu si"]
+    /// Every hint must be accepted by the matcher. Common words require explicit teaching.
+    static var recognitionHints: [String] {
+        var seen = Set<String>()
+        return Array((defaultNames + NusyTrainer.learned.compactMap(NusyTrainer.form))
+            .filter { seen.insert($0).inserted }.prefix(98)).map { "Ei, " + $0 } + ["Nusy", "Nuzi"]
+    }
+
+    private static let tokenizer = try! NSRegularExpression(pattern: "[\\p{L}\\p{M}\\p{N}]+")
+    /// Consume consecutive calls at the start of the addressed phrase, never names in its query.
+    /// "Ei" as the recognizer writes it.
+    static let greetings: Set<String> = ["ei", "hey", "hei", "ey", "hi", "hay", "ay"]
+    private static let afterEi: Set<String> = ["siri", "duzzi", "duzi", "dusi", "duzy", "duse", "nuce", "nutsi"]
+
+    private static func nameMatch(_ text: String) -> (rest: String, calls: Int, endUTF16: Int)? {
+        let matches = tokenizer.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+        let ranges = matches
+        let words = ranges.map { CommandReader.fold(String(text[$0])) }
+        let forms = Set(defaultNames + NusyTrainer.learned.compactMap(NusyTrainer.form))
+            .map { $0.split(separator: " ").map(String.init) }.sorted { $0.count > $1.count }
+        // The name as one word, in the many ways it's said and written (accents already gone):
+        // nusy, nuzi, muse, muzi, uzi, luzi, iuse… but not everyday words.
+        let pattern = try! NSRegularExpression(pattern: "^[nlmy]?[iy]?[uoeiw]{1,3}[szxc]{1,2}h?[iyeua]{1,2}s?$")
+        let everydayWords: Set<String> = ["nosso", "nossa", "nossos", "nossas", "nisso", "nesse", "nessa", "isso", "esse", "essa", "esses",
+            "essas", "osso", "ossos", "uso", "usa", "usar", "usei", "usou", "use", "ousei", "lixo", "luxo", "luzes", "mesa", "mesmo", "missa",
+            "mexe", "mexi", "musica", "mosca", "assim", "acesse", "oxe", "oxi", "ouca", "wise", "lousa", "luza", "lusa", "isca", "nesses"]
+        let strongNames: Set<String> = ["muse", "muze", "muzi", "musi", "muzy", "uzi", "uzzi", "luzi", "lusi", "iuse", "iuzi", "yuzi", "yuse"]
+        func strong(_ w: String) -> Bool {
+            strongNames.contains(w) || (pattern.firstMatch(in: w, range: NSRange(w.startIndex..., in: w)) != nil && !everydayWords.contains(w))
+        }
+        func parts(at index: Int) -> [String]? {
+            if let form = forms.first(where: { !($0.isEmpty) && index + $0.count <= words.count && Array(words[index..<(index + $0.count)]) == $0 }) {
+                return form
+            }
+            guard index < words.count else { return nil }
+            // What the recognizer makes of the made-up name; too close to real words to count on their own.
+            if index > 0, greetings.contains(words[index - 1]), afterEi.contains(words[index]) { return [words[index]] }
+            return strong(words[index]) ? [words[index]] : nil
+        }
+        // The short everyday greetings only before a clear name.
+        let weakGreetings: Set<String> = ["e", "eh", "oi", "ai", "ae", "eu", "a"]
+        func greeting(at i: Int) -> Bool {
+            guard i < words.count else { return false }
+            if greetings.contains(words[i]) { return true }
+            return weakGreetings.contains(words[i]) && i + 1 < words.count && strong(words[i + 1])
+        }
+        // The recognizer swallowed the "Ei": a clear name opening the sentence is a call too.
+        if let firstWord = words.first, strong(firstWord), !(words.count > 1 && greetings.contains(firstWord)) {
+            var end = 1, calls = 1
+            while end + 1 < words.count, greeting(at: end), let name = parts(at: end + 1) { end += 1 + name.count; calls += 1 }
+            let tail = text[ranges[end - 1].upperBound...]
+            let delimiters = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            let rest = String(tail.drop(while: { $0.unicodeScalars.allSatisfy { delimiters.contains($0) } })).trimmingCharacters(in: .whitespacesAndNewlines)
+            return (rest, calls, NSRange(text.startIndex..<ranges[end - 1].upperBound, in: text).length)
+        }
+        for start in words.indices {
+            guard greeting(at: start), let first = parts(at: start + 1) else { continue }
+            let ambiguous = first.contains { NusyTrainer.everyday.contains($0) }
+            if start > 0 && ambiguous { continue }
+            var end = start, calls = 0, negated = false
+            while end < words.count, greeting(at: end), let name = parts(at: end + 1) {
+                negated = negated || name.contains { ["nao", "no", "nunca", "not"].contains($0) }
+                end += 1 + name.count
+                calls += 1
+            }
+            let tail = text[ranges[end - 1].upperBound...]
+            let delimiters = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+            let rest = String(tail.drop(while: { $0.unicodeScalars.allSatisfy { delimiters.contains($0) } }))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if negated && !rest.isEmpty { continue }
+            if ambiguous && !rest.isEmpty && CommandReader.understand(rest.trimmingCharacters(in: delimiters)) == nil { continue }
+            return (rest, calls, NSRange(text.startIndex..<ranges[end - 1].upperBound, in: text).length)
+        }
+        return nil
+    }
+
+    /// The command bar's microphone takes over while it listens.
+    func pause(_ on: Bool) {
+        paused = on
+        // The command bar's microphone (or teaching) takes over: the listener steps aside.
+        if on { NusySimpleWake.shared.stop(); stop(keepBubble: true) } else { update() }
+    }
+
+    var recognitionLocale: Locale { locale }
+    private var locale: Locale {
+        switch Settings.shared.resolved {
+        case "pt": return Locale(identifier: "pt-BR")
+        case "es": return Locale(identifier: "es-ES")
+        default: return Locale(identifier: "en-US")
+        }
+    }
+
+    func update() {
+        let want = Settings.shared.nusyWake && Settings.shared.nusyEnabled && !paused && !suspended && NusyPower.shared.allowsListening
+            && !NusyTrainer.shared.active && !VoiceInput.shared.listening && !NusyVoiceLearning.shared.active
+        if observers.isEmpty {
+            let ws = NSWorkspace.shared.notificationCenter
+            // Asleep or locked: nothing to listen for.
+            for (off, on) in [(NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification),
+                              (NSWorkspace.screensDidSleepNotification, NSWorkspace.screensDidWakeNotification),
+                              (NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.sessionDidBecomeActiveNotification)] {
+                observers.append(ws.addObserver(forName: off, object: nil, queue: .main) { [weak self] _ in self?.suspensions.insert(off); self?.stop(); self?.update() })
+                observers.append(ws.addObserver(forName: on, object: nil, queue: .main) { [weak self] _ in self?.suspensions.remove(off); self?.update() })
+            }
+        }
+        if want { NusySimpleWake.shared.start() } else { NusySimpleWake.shared.stop() }
+        if !want { NusyHearing.shared.state = Settings.shared.nusyWake && Settings.shared.nusyEnabled ? .paused : .off }
+    }
+
+    /// "Reiniciar escuta".
+    func retryListening() { NusySimpleWake.shared.restartListening() }
+
+    /// What was said after the name: the same commands, answers and AI as the command bar.
+    func perform(_ said: String) {
+        command = said
+        onWake?()
+        act()
+    }
+
+    private func act() {
+        // The apps and Shortcuts it can open, as the command bar knows them.
+        let began = Date()
+        CommandReader.refreshIfStale()
+        defer { log.notice("wake: answered in \(Int(Date().timeIntervalSince(began) * 1000), privacy: .public) ms") }
+        let said = command.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?"))
+        log.notice("wake: command \(said.isEmpty ? "(none)" : "said", privacy: .public)")
+        let direct = CommandReader.understand(said)
+        if let c = direct ?? NusyAI.shared.fallbackCommand(for: said) {
+            if direct != nil { NusyAI.shared.cancel(); NusyAI.shared.rememberDirect(said) }
+            NusyBrain.shared.express(.thinking)
+            let toast = c.run()
+            // A question gets its answer in the bubble ("18:42"); anything else, "OK, on it".
+            if let toast, c.answers {
+                let answer = toast.detail.map { toast.title + "\n" + $0 } ?? toast.title
+                if c.completionIsDeferred && toast.ok {
+                    NusyBubble.shared.show(answer, expression: .thinking)
+                } else {
+                    NusyBubble.shared.done(answer, linger: NusyBubble.reading(answer), expression: toast.ok ? .answering : .confused)
+                }
+            } else {
+                NusyBubble.shared.done(L("wakeOK"), expression: toast?.ok == false ? .confused : .happy)
+                if let toast { CommandBar.shared.onResult?(toast) }
+            }
+        } else if said.isEmpty {
+            NusyBubble.shared.dismiss()
+        } else {
+            NusySounds.play(.clarify)
+            NusyBubble.shared.show(L("wakeUnknown"), linger: 5, expression: .confused)
+        }
+    }
+
+    private func stop(keepBubble: Bool = false) {
+        NusyHearing.shared.receivesAudio = false
+        NusyHearing.shared.level = 0
+        if !keepBubble || !NusyBubble.shared.isProcessing { NusyBrain.shared.endListening() }
+        if !keepBubble { NusyBubble.shared.dismiss() }
+    }
+}
+
+/// Nusy on its own: a small pill that floats above everything, wherever you put it.
+final class NusyFloat {
+    static let shared = NusyFloat()
+    private var panel: NSPanel?
+    private var view: NusyLayerView?
+    private var watch: AnyCancellable?
+    private var positionWatch: [NSObjectProtocol] = []
+    var bodyFrame: CGRect? {
+        guard Settings.shared.nusyEnabled, Settings.shared.nusyPlace == .floating, let panel, panel.isVisible else { return nil }
+        return panel.frame.insetBy(dx: 12, dy: 12)
+    }
+    /// The pill is 60×30; the window leaves room around it for the drop to stretch.
+    private static let size = NSSize(width: 84, height: 54)
+
+    func start() {
+        // Any setting change: show, hide or restyle it on the next turn of the run loop.
+        watch = Settings.shared.objectWillChange.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.update() }
+        }
+        update()
+    }
+
+    func update() {
+        let st = Settings.shared
+        guard st.nusyEnabled && st.nusyPlace == .floating else {
+            panel?.orderOut(nil)
+            return
+        }
+        if panel == nil {
+            let p = NSPanel(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .floating
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+            p.isReleasedWhenClosed = false
+            p.hidesOnDeactivate = false
+            p.canHide = false
+            let v = NusyLayerView(frame: NSRect(origin: .zero, size: Self.size))
+            v.draggable = true
+            v.pad = 12
+            p.hasShadow = false  // the stretch room is transparent: no square shadow around it
+            v.toolTip = L("nusyFloatHelp")
+            p.contentView = v
+            // Where it was left; the first time, under the menu bar on the right.
+            if !p.setFrameUsingName("NusyFloat"), let s = NSScreen.screens.first(where: { $0.hasNotch }) ?? NSScreen.main {
+                p.setFrameOrigin(NSPoint(x: s.visibleFrame.maxX - Self.size.width - 24, y: s.visibleFrame.maxY - Self.size.height - 24))
+            }
+            p.setFrameAutosaveName("NusyFloat")
+            panel = p
+            view = v
+            for name in [NSWindow.didMoveNotification, NSWindow.didChangeScreenNotification] {
+                positionWatch.append(NotificationCenter.default.addObserver(forName: name, object: p, queue: .main) { _ in
+                    NusyBubble.shared.refreshFloatingAnchor()
+                })
+            }
+        }
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        view?.configure(theme: st.nusyTheme, motion: reduce ? .off : st.nusyMotion, follow: false)
+        view?.onClick = st.nusyClick ? { CommandBar.shared.show(from: NusyFloat.shared.bodyFrame) } : nil
+        // Kept on a visible screen if the displays changed.
+        if let p = panel, !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(p.frame) }),
+           let s = NSScreen.screens.first(where: { $0.hasNotch }) ?? NSScreen.main {
+            p.setFrameOrigin(NSPoint(x: s.visibleFrame.maxX - Self.size.width - 24, y: s.visibleFrame.maxY - Self.size.height - 24))
+        }
+        panel?.orderFrontRegardless()
+        NusyBubble.shared.refreshFloatingAnchor()
+    }
+}
+
+/// A short, explicit diagnosis uses the existing audio stream; never stores speech.
+struct NusyHearingView: View {
+    @ObservedObject var hearing = NusyHearing.shared
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label(L("hearState_" + hearing.state.rawValue), systemImage: hearing.receivesAudio ? "mic.fill" : "mic.slash")
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                Button(L("hearRestart")) { NusyWake.shared.retryListening() }.controlSize(.small)
+            }
+            if let problem = hearing.problem {
+                Text(problem).font(.system(size: 12)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            Button(hearing.isTesting ? L("hearStopTest") : L("hearTest")) {
+                if hearing.isTesting { hearing.endTest() } else { hearing.beginTest() }
+            }.controlSize(.small)
+            // The acoustic calibration fed the old listener only; the one hearing now doesn't use it. What was
+            // recorded for it can still be erased.
+            OldCalibrationData()
+            if hearing.isTesting {
+                ProgressView(value: Double(hearing.level), total: 1)
+                    .accessibilityLabel(L("hearLevel"))
+                if !hearing.receivesAudio {
+                    Text(L("hearNoAudio")).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                }
+                Text(hearing.transcript.isEmpty ? L("hearTestHint") : L("hearUnderstood") + " “" + hearing.transcript + "”")
+                    .font(.system(size: 12)).foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            }
+        }
+        .onDisappear { hearing.diagnosticsVisible = false; hearing.endTest() }
+    }
+}
+
+/// Recordings from the acoustic calibration, which the current listener doesn't use: only a way to erase them.
+private struct OldCalibrationData: View {
+    @ObservedObject private var learning = NusyVoiceLearning.shared
+    var body: some View {
+        if learning.hasStoredData {
+            HStack {
+                Text(SettingsCopy.text("Há gravações da calibração antiga neste Mac. A escuta atual não usa.", "There are recordings from the old calibration on this Mac. Listening no longer uses them.", "Hay grabaciones de la calibración antigua en este Mac. La escucha actual no las usa."))
+                    .font(.system(size: 11.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button(SettingsCopy.text("Apagar", "Delete", "Borrar"), role: .destructive) { learning.reset() }.controlSize(.small)
+            }
+        }
+    }
+}
+
 /// The state at a glance: a spinner (or progress ring) while running, a hand while waiting.
 struct ActivityBadge: View {
     var item: Activity
@@ -5519,7 +7920,7 @@ struct QuestionView: View {
                 }
                 Spacer(minLength: 6)
                 if let step = item.step {
-                    Text(step).font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundColor(.white.opacity(0.4))
+                    Text(step).font(.system(size: 11, weight: .medium).monospacedDigit()).foregroundColor(.white.opacity(0.56))
                 }
             }
             .frame(height: 18)
@@ -5542,7 +7943,7 @@ struct QuestionView: View {
                 Button(L("inTerminal")) { activities.answer(item, "ask") }
                     .buttonStyle(.plain)
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.4))
+                    .foregroundColor(.white.opacity(0.56))
                 Spacer()
                 if item.multi == true {
                     Button(L("send")) { send(Array(picked.value)) }
@@ -5685,7 +8086,7 @@ struct LyricsColumn: View {
                 .animation(.spring(response: plain ? 0.9 : 0.5, dampingFraction: 0.9), value: i)
                 .overlay(alignment: .bottomTrailing) {
                     if plain {
-                        Text(L("lyricsPlain")).font(.system(size: 9.5, weight: .medium)).foregroundColor(.white.opacity(0.4))
+                        Text(L("lyricsPlain")).font(.system(size: 9.5, weight: .medium)).foregroundColor(.white.opacity(0.56))
                     }
                 }
                 .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12),
@@ -5697,7 +8098,7 @@ struct LyricsColumn: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .missing:
                 Label(L("lyricsMissing"), systemImage: "quote.bubble")
-                    .font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.45))
+                    .font(.system(size: 12, weight: .medium)).foregroundColor(.white.opacity(0.58))
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -5747,36 +8148,117 @@ struct VolumeControl: View {
 }
 
 /// Dots under the open notch, one per page; pointing at one is enough to switch.
-struct PageDots: View {
+/// The open notch's own tones: near black and candlelight, never a cold gray.
+enum NotchInk {
+    static let ember = Color(red: 0.082, green: 0.070, blue: 0.064)
+    static let candle = Color(red: 1, green: 0.85, blue: 0.70)
+    static let text = Color(red: 1, green: 0.985, blue: 0.965)
+}
+
+/// Three small lights, breathing one after the other.
+struct HearingDots: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 12)) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 3) {
+                ForEach(0..<3, id: \.self) { n in
+                    Circle().fill(NotchInk.candle.opacity(0.35 + 0.6 * max(0, sin(t * 4 - Double(n) * 0.8)))).frame(width: 3.5, height: 3.5)
+                }
+            }
+        }
+    }
+}
+
+/// Small and quiet until the mouse is on it.
+struct CornerButton: View {
+    var symbol: String
+    var help: String
+    var action: () -> Void
+    @StateObject private var hover = Box(false)
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.white.opacity(hover.value ? 0.95 : 0.42))
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.white.opacity(hover.value ? 0.13 : 0)))
+                .frame(width: 28, height: 30).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(hover: false))
+        .onHover { hover.value = $0 }
+        .animation(.easeOut(duration: 0.15), value: hover.value)
+        .help(help).accessibilityLabel(help)
+    }
+}
+
+/// What each page is, by name: one bar, the current one filled, with how much is in it.
+struct NotchTabs: View {
     @StateObject private var rest = Box<DispatchWorkItem?>(nil)
+    @StateObject private var over = Box<NotchState.Page?>(nil)
     var pages: [NotchState.Page]
     var current: NotchState.Page
     var accent: Color
+    var mainIsFocus: Bool
+    var shelf: Int
+    var activities: Int
+    var waiting: Bool
     var select: (NotchState.Page) -> Void
 
+    private func symbol(_ p: NotchState.Page) -> String {
+        switch p {
+        case .main: return mainIsFocus ? "timer" : "music.note"
+        case .shelf: return "tray.full.fill"
+        case .activities: return "bolt.fill"
+        case .launcher: return "square.grid.2x2.fill"
+        }
+    }
+    private func title(_ p: NotchState.Page) -> String { p == .main && mainIsFocus ? L("page.focus") : L("page." + p.rawValue) }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 2) {
             ForEach(pages, id: \.self) { p in
-                let on = p == current
-                Capsule()
-                    .fill(on ? Color.white.opacity(0.9) : Color.white.opacity(0.28))
-                    .frame(width: on ? 16 : 6, height: 6)
-                    .shadow(color: on ? accent.opacity(0.6) : .clear, radius: 4)
-                    .frame(width: 24, height: NotchState.dotsHeight)
-                    .contentShape(Rectangle())
-                    // A click switches at once; resting on a dot for a moment does too, passing over it doesn't.
-                    .onHover { inside in
-                        rest.value?.cancel()
-                        guard inside else { return }
-                        let w = DispatchWorkItem { select(p) }
-                        rest.value = w
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)
+                let on = p == current, count = p == .shelf ? shelf : p == .activities ? activities : 0
+                HStack(spacing: 5) {
+                    Image(systemName: symbol(p)).font(.system(size: 10.5, weight: .semibold))
+                        .foregroundColor(on ? accent : .white.opacity(over.value == p ? 0.75 : 0.5))
+                    Text(title(p)).font(.system(size: 11.5, weight: on ? .semibold : .medium))
+                        .foregroundColor(.white.opacity(on ? 0.95 : over.value == p ? 0.8 : 0.55))
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                    if count > 0 {
+                        // Something waiting for an answer is worth noticing from any page.
+                        let urgent = p == .activities && waiting
+                        Text("\(count)").font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                            .foregroundColor(urgent ? .black : .white.opacity(on ? 0.9 : 0.6))
+                            .padding(.horizontal, 5).frame(minWidth: 15, minHeight: 15)
+                            .background(Capsule().fill(urgent ? Color.orange : Color.white.opacity(0.13)))
                     }
-                    .onTapGesture { rest.value?.cancel(); select(p) }
-                    .help(L("page." + p.rawValue))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 28)
+                .background(Capsule(style: .continuous).fill(Color.white.opacity(on ? 0.15 : over.value == p ? 0.06 : 0)))
+                .contentShape(Rectangle())
+                // A click switches at once; resting on one for a moment does too, passing over it doesn't.
+                .onHover { inside in
+                    rest.value?.cancel()
+                    over.value = inside ? p : (over.value == p ? nil : over.value)
+                    guard inside else { return }
+                    let w = DispatchWorkItem { select(p) }
+                    rest.value = w
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+                }
+                .onTapGesture { rest.value?.cancel(); select(p) }
+                .help("⌃\((pages.firstIndex(of: p) ?? 0) + 1)")
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                .accessibilityAction { select(p) }
             }
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: current)
+        .padding(3)
+        // Set into the glass, raised from the black.
+        .background(Capsule(style: .continuous).fill(Settings.shared.style == .glass ? Color.black.opacity(0.22) : Color.white.opacity(0.045)))
+        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6))
+        .frame(height: NotchState.tabsHeight, alignment: .bottom)
+        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: current)
+        .animation(.easeOut(duration: 0.15), value: over.value)
     }
 }
 
@@ -5804,7 +8286,7 @@ struct AskedLine: View {
         if let asked = item.detail, !asked.isEmpty {
             Label(asked, systemImage: "text.bubble")
                 .font(.system(size: 11.5))
-                .foregroundColor(.white.opacity(0.45))
+                .foregroundColor(.white.opacity(0.58))
                 .lineLimit(1)
                 .frame(height: 22, alignment: .leading)
         }
@@ -5912,7 +8394,7 @@ struct PlanView: View {
                 } else {
                     Image(systemName: done ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(done ? .green.opacity(0.85) : .white.opacity(0.3))
+                        .foregroundColor(done ? .green.opacity(0.85) : .white.opacity(0.48))
                 }
             }
             .frame(width: 14, height: 14)
@@ -6013,7 +8495,7 @@ struct ActivityRow: View {
                     .help(L("copyError"))
                 }
                 if !item.isUpdate || item.state != .running {
-                    ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.4), box: 24) { activities.dismiss(item) }
+                    ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.58), box: 24) { activities.dismiss(item) }
                 }
             }
         }
@@ -6198,7 +8680,7 @@ struct StylePicker: View {
                         .frame(maxWidth: .infinity)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(on ? 0.12 : 0.03)))
                         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.accentColor.opacity(on ? 0.95 : 0), lineWidth: 1.5))
+                            .strokeBorder(SettingsInk.accent.opacity(on ? 0.95 : 0), lineWidth: 1.5))
                         .scaleEffect(on ? 1 : 0.97)
                         .contentShape(Rectangle())
                     }
@@ -6276,6 +8758,10 @@ struct PressStyle: ButtonStyle {
 }
 
 struct ControlButton: View {
+    /// What it's called by VoiceOver: a symbol's own name ("backward.fill") says nothing.
+    private static let names = ["play.fill": "cmd.play", "pause.fill": "cmd.pause", "backward.fill": "cmd.previous", "forward.fill": "cmd.next", "shuffle": "shuffleOn",
+        "repeat": "repeatOn", "repeat.1": "repeatOn", "heart": "likeSong", "heart.fill": "unlikeSong", "quote.bubble": "addonLyrics", "quote.bubble.fill": "addonLyrics",
+        "square.and.arrow.up": "shareShelf", "trash": "clearShelf", "doc.on.doc": "copy", "xmark": "axClose", "camera": "axMirror", "checkmark.seal": "alwaysAllow"]
     var symbol: String
     var size: CGFloat = 20
     var color: Color = .white
@@ -6297,6 +8783,7 @@ struct ControlButton: View {
         }
         .buttonStyle(PressStyle(hover: hover.value))
         .onHover { hover.value = $0 }
+        .accessibilityLabel(Self.names[symbol].map { L($0) } ?? symbol)
     }
 }
 
@@ -6379,7 +8866,13 @@ enum NotchMenu {
             m.addItem(item(L("whatsNew"), "sparkles") { NSWorkspace.shared.open(update.page) })
             m.addItem(.separator())
         }
-        // What you do, first; how it looks and behaves, in submenus below.
+        // Four groups, each with its name: what to do now, what's in the notch, Nusy, and how all of it is.
+        m.addItem(.sectionHeader(title: L("menuNow")))
+        if settings.commandBarEnabled {
+            m.addItem(item(L("cmd.menu"), "sparkle", key: "k", modifiers: [.control, .option]) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { CommandBar.shared.show() }
+            })
+        }
         if let foco = FocoTimer.current {
             if foco.own != nil {
                 m.addItem(item(L("timerCancel") + " (" + FocoTimer.clock(foco.remaining(at: Date())) + ")", "timer") { foco.stopOwn() })
@@ -6415,11 +8908,6 @@ enum NotchMenu {
                 sub.addItem(item(L("untilOff"), nil) { launcher.keepAwake(for: nil) })
             })
         }
-        if Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true {
-            m.addItem(item(L("seePlan"), "list.bullet") {
-                if let url = URL(string: "notchuser://plan") { NSWorkspace.shared.open(url) }
-            })
-        }
         if settings.ocrEnabled {
             m.addItem(item(L("copyTextFromScreen"), "text.viewfinder", key: "2", modifiers: [.command, .shift]) {
                 // Let the menu close before the selection crosshair appears.
@@ -6438,9 +8926,66 @@ enum NotchMenu {
                 NotificationCenter.default.post(name: AppDelegate.micToggleRequested, object: nil)
             })
         }
+
+        // Only what's there: the song playing, the files, an agent's plan.
+        let np = CommandReader.np
+        let playing = np?.hasMedia == true, hasPlan = Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true
+        if playing || !shelf.isEmpty || hasPlan {
+            m.addItem(.separator())
+            m.addItem(.sectionHeader(title: L("menuInside")))
+        }
+        if let np, playing {
+            let song = submenu(String(np.title.prefix(40)), "music.note", note: np.artist.isEmpty ? nil : String(np.artist.prefix(40))) { sub in
+                sub.addItem(item(L(np.isPlaying ? "cmd.pause" : "cmd.play"), np.isPlaying ? "pause.fill" : "play.fill") { np.playPause() })
+                sub.addItem(item(L("cmd.next"), "forward.fill") { np.next() })
+                sub.addItem(item(L("cmd.previous"), "backward.fill") { np.previous() })
+                sub.addItem(.separator())
+                if np.canLike { sub.addItem(item(L("likeSong"), np.liked ? "heart.fill" : "heart", on: np.liked) { np.setLiked() }) }
+                if let shuffle = np.current?.shuffle, np.current?.modesAllowed != false { sub.addItem(item(L("menuShuffle"), "shuffle", on: shuffle) { np.setShuffle() }) }
+                if let mode = np.current?.repeating, np.current?.modesAllowed != false { sub.addItem(item(L("repeatOn"), "repeat", on: mode != .off) { np.setRepeat() }) }
+                if settings.lyricsEnabled { sub.addItem(item(L("lyrics"), "quote.bubble", on: c.ui.lyricsMode) { c.ui.lyricsMode.toggle() }) }
+                sub.addItem(.separator())
+                sub.addItem(item(L("openApp", appName(np.bundleID ?? "")), "arrow.up.forward.app") { np.openPlayer() })
+            }
+            m.addItem(song)
+        }
+        if !shelf.isEmpty {
+            m.addItem(submenu(L("menuShelf", shelf.items.count), "tray.full") { sub in
+                for entry in shelf.items.prefix(8) { sub.addItem(item(String(entry.title.prefix(44)), "doc") { shelf.open(entry) }) }
+                if shelf.items.count > 8 { sub.addItem(item(L("menuMore", shelf.items.count - 8), nil, enabled: false) {}) }
+                sub.addItem(.separator())
+                sub.addItem(item(L("shareShelf"), "square.and.arrow.up") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shelf.share(shelf.items) } })
+                sub.addItem(item(L("clearShelf"), "trash") { withAnimation(.spring(response: 0.35)) { shelf.clear() } })
+            })
+        }
+        if Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true {
+            m.addItem(item(L("seePlan"), "list.bullet") {
+                if let url = URL(string: "notchuser://plan") { NSWorkspace.shared.open(url) }
+            })
+        }
         m.addItem(.separator())
 
-        m.addItem(submenu(L("appearance"), "paintbrush") { look in
+        m.addItem(.sectionHeader(title: "Nusy"))
+        m.addItem(submenu(L("menuNusyPlace"), "eyes", note: settings.nusyEnabled ? settings.nusyPlace.title : L("menuNusyHidden")) { n in
+            for place in Settings.NusyPlace.allCases {
+                n.addItem(item(place.title, place == .notch ? "rectangle.topthird.inset.filled" : "macwindow.on.rectangle",
+                               on: settings.nusyEnabled && settings.nusyPlace == place) { settings.nusyPlace = place; settings.nusyEnabled = true })
+            }
+            n.addItem(item(L("menuNusyHidden"), "eye.slash", on: !settings.nusyEnabled) { settings.nusyEnabled = false })
+            n.addItem(.sectionHeader(title: L("menuNusyColor")))
+            for t in Settings.NusyTheme.allCases {
+                n.addItem(item(t.title, nil, on: settings.nusyTheme == t) { settings.nusyTheme = t })
+            }
+        })
+        if settings.nusyEnabled {
+            m.addItem(item(L("nusyWake"), "waveform", on: settings.nusyWake) { settings.nusyWake.toggle() })
+            m.addItem(item(L("nusyClick"), "cursorarrow.click", on: settings.nusyClick) { settings.nusyClick.toggle() })
+        }
+        m.addItem(item(SettingsCopy.text("Ajustes da Nusy…", "Nusy Settings…", "Ajustes de Nusy…"), "slider.horizontal.3") { SettingsWindow.shared.show(welcome: false, pane: .nusy) })
+        m.addItem(.separator())
+
+        m.addItem(.sectionHeader(title: L("menuPersonal")))
+        m.addItem(submenu(L("appearance"), "paintbrush", note: settings.style.title + " · " + settings.backdrop.title) { look in
             look.addItem(.sectionHeader(title: L("styleTitle")))
             let icons: [Settings.Style: String] = [.basic: "capsule.fill", .elevated: "square.stack.3d.up.fill", .glass: "drop.fill"]
             for style in Settings.Style.allCases {
@@ -6475,13 +9020,14 @@ enum NotchMenu {
                 }
             })
         })
-        m.addItem(submenu(L("behavior"), "slider.horizontal.3") { sub in
+        m.addItem(submenu(L("behavior"), "slider.horizontal.3", note: L("menuBehaviorNote")) { sub in
             sub.addItem(item(L("peekOnTrack"), "music.note", on: settings.peekOnTrackChange) { settings.peekOnTrackChange.toggle() })
             sub.addItem(item(L("pages"), "rectangle.split.3x1", on: settings.pagesEnabled) { settings.pagesEnabled.toggle() })
             sub.addItem(item(L("otherScreens"), "display.2", on: settings.showOnAllScreens) { settings.showOnAllScreens.toggle() })
             sub.addItem(item(L("launchAtLogin"), "sunrise", on: settings.launchAtLogin) { settings.launchAtLogin.toggle() })
         })
-        m.addItem(submenu(L("addons"), "puzzlepiece.extension") { sub in
+        let addOns = [settings.ocrEnabled, settings.mirrorEnabled, settings.edgeGlowEnabled, settings.activitiesEnabled, settings.lyricsEnabled, settings.keepHeadphonesHQ, settings.micEnabled, settings.launcherEnabled, settings.gesturesEnabled, settings.openKeyEnabled, settings.commandBarEnabled, settings.batteryEnabled, settings.lidPauseEnabled, settings.hapticsEnabled]
+        m.addItem(submenu(L("addons"), "puzzlepiece.extension", note: L("menuAddonsNote", addOns.filter { $0 }.count, addOns.count)) { sub in
             sub.addItem(.sectionHeader(title: L("groupScreen")))
             sub.addItem(item(L("addonOCR"), "text.viewfinder", on: settings.ocrEnabled) { settings.ocrEnabled.toggle() })
             sub.addItem(item(L("addonMirror"), "camera", on: settings.mirrorEnabled) { settings.mirrorEnabled.toggle() })
@@ -6500,15 +9046,13 @@ enum NotchMenu {
             sub.addItem(.sectionHeader(title: L("groupSystem")))
             sub.addItem(item(L("addonGestures"), "hand.draw", on: settings.gesturesEnabled) { settings.gesturesEnabled.toggle() })
             sub.addItem(item(L("addonOpenKey"), "keyboard", on: settings.openKeyEnabled) { settings.openKeyEnabled.toggle() })
+            sub.addItem(item(L("addonCommand"), "sparkle", on: settings.commandBarEnabled) { settings.commandBarEnabled.toggle() })
             sub.addItem(item(L("addonBattery"), "battery.75", on: settings.batteryEnabled) { settings.batteryEnabled.toggle() })
             sub.addItem(item(L("addonLid"), "laptopcomputer", on: settings.lidPauseEnabled) { settings.lidPauseEnabled.toggle() })
             sub.addItem(item(L("addonHaptics"), "hand.tap", on: settings.hapticsEnabled) { settings.hapticsEnabled.toggle() })
         })
         m.addItem(.separator())
 
-        if !shelf.isEmpty {
-            m.addItem(item(L("clearShelf"), "trash") { withAnimation(.spring(response: 0.35)) { shelf.clear() } })
-        }
         if Updates.shared.available == nil, settings.checkUpdates {
             m.addItem(item(L("checkNow"), "arrow.triangle.2.circlepath") { Updates.shared.check(manual: true) })
         }
@@ -6517,8 +9061,10 @@ enum NotchMenu {
         return m
     }
 
-    private static func submenu(_ title: String, _ symbol: String, _ fill: (NSMenu) -> Void) -> NSMenuItem {
+    /// `note`: how it is now, in small under the name.
+    private static func submenu(_ title: String, _ symbol: String, note: String? = nil, _ fill: (NSMenu) -> Void) -> NSMenuItem {
         let parent = item(title, symbol) {}
+        if let note, #available(macOS 14.4, *) { parent.subtitle = note }
         let sub = NSMenu()
         sub.autoenablesItems = false
         fill(sub)
@@ -6527,8 +9073,9 @@ enum NotchMenu {
     }
 
     private static func item(_ title: String, _ symbol: String?, key: String = "", modifiers: NSEvent.ModifierFlags = .command,
-                             on: Bool? = nil, _ action: @escaping () -> Void) -> NSMenuItem {
+                             on: Bool? = nil, enabled: Bool = true, _ action: @escaping () -> Void) -> NSMenuItem {
         let i = ClosureMenuItem(title, action)
+        i.isEnabled = enabled
         if let symbol { i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         if let on { i.state = on ? .on : .off }
         i.keyEquivalent = key
@@ -6548,10 +9095,11 @@ struct LauncherView: View {
         VStack(spacing: 6) {
             Spacer(minLength: 0)
             if !launcher.tiles.isEmpty {
-                HStack(spacing: 6) {
+                // However many there are, they fit the width.
+                HStack(spacing: launcher.tiles.count > 6 ? 0 : 6) {
                     ForEach(Array(launcher.tiles.enumerated()), id: \.element.id) { n, item in
                         LaunchTile(item: item, icon: launcher.icons[item.target], glow: launcher.glows[item.target] ?? accent, index: n,
-                                   size: big ? 46 : 34, remove: {
+                                   size: big ? (launcher.tiles.count > 6 ? 42 : 46) : 34, remove: {
                             withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { launcher.remove(item) }
                             launcher.onEvent?(.init(icon: "trash.fill", title: L("shortcutRemoved"), detail: item.title, ok: true))
                         }) {
@@ -6835,27 +9383,32 @@ struct DragSource: NSViewRepresentable {
 struct ShelfItem: View {
     let entry: ShelfEntry
     @ObservedObject var shelf: Shelf
+    var big = false
     @StateObject private var hover = Box<Bool>(false)
 
     private var selected: Bool { shelf.selection.contains(entry.id) }
+    /// The notch's own highlight (the color chosen in Appearance, else the warm candle), not the system blue.
+    private var mark: Color { Settings.shared.fixedAccent ?? NotchInk.candle }
 
     var body: some View {
         VStack(spacing: 3) {
             preview
                 .frame(width: 40, height: 40)
+                .scaleEffect(big ? 1.5 : 1)
+                .frame(width: big ? 60 : 40, height: big ? 60 : 40)
                 .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
             Text(entry.title)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundColor(.white.opacity(0.75))
+                .font(.system(size: big ? 11 : 10, weight: .medium))
+                .foregroundColor(.white.opacity(0.82))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 2)
         }
-        .frame(width: NotchState.itemW, height: 66)
+        .frame(width: big ? 80 : NotchState.itemW, height: big ? 96 : 66)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(Color.white.opacity(selected ? 0.18 : hover.value ? 0.1 : 0)))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(Color.accentColor.opacity(selected ? 0.9 : 0), lineWidth: 1.5))
+            .strokeBorder(mark.opacity(selected ? 0.9 : 0), lineWidth: 1.5))
         .overlay(DragSource(
             onClick: { withAnimation(.spring(response: 0.25)) { shelf.toggleSelection(entry) } },
             onDoubleClick: { shelf.open(entry) },
@@ -6866,7 +9419,7 @@ struct ShelfItem: View {
             if selected {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(.white, Color.accentColor)
+                    .foregroundStyle(NotchInk.ember, mark)
                     .offset(x: -2, y: -2)
                     .allowsHitTesting(false)
             }
@@ -6884,6 +9437,10 @@ struct ShelfItem: View {
             }
         }
         .help(entry.kind == .text ? entry.value : entry.title)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(entry.title)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { shelf.open(entry) }
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
@@ -6975,13 +9532,15 @@ struct NotchView: View {
     var body: some View {
         let extended = NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         let closed = ui.closedSize(extended: extended)
-        let open = ui.expandedSize
+        let conversing = ui.nusyReply != nil
+        let isOpen = ui.expanded || conversing
+        let open = conversing ? ui.replyLayout.size : ui.expandedSize
         let total = open.height
         let style = settings.style
-        let glass = style == .glass
-        let lifted = style != .basic
+        let glass = style == .glass && !conversing
+        let lifted = style != .basic && !conversing
         let motion = profile
-        let magnetic = settings.magnetism && settings.effectiveMotion != .minimal
+        let magnetic = !conversing && settings.magnetism && settings.effectiveMotion != .minimal
         // Magnetism: the closed notch stretches toward the cursor as it gets close. Without it, the
         // richer styles still rise a little under the mouse before opening.
         let pull = magnetic && !ui.expanded ? ui.proximity : 0
@@ -6990,18 +9549,23 @@ struct NotchView: View {
         ZStack(alignment: .top) {
             // Expanded: frosted glass tinted by the album art, fading into solid black
             // at the top so it still blends with the physical notch.
-            if ui.expanded {
+            if ui.expanded && !conversing {
             ZStack(alignment: .top) {
-                if settings.backdrop == .black && !glass {
-                    Color.black
+                // A notice is plain black: a cover's color behind one line only clouds it.
+                let plain = ui.toast != nil
+                if (settings.backdrop == .black && !glass) || plain {
+                    // Black where it meets the hardware, the warmth of a dim room below it.
+                    LinearGradient(colors: [.black, NotchInk.ember], startPoint: .top, endPoint: .bottom)
                 } else {
-                    PanelMaterial(glass: glass, tint: ui.showMedia ? np.accent : .white, corner: 10 + 22 * CGFloat(settings.roundness))
-                    Color.black.opacity(glass ? 0.22 : 0.28)
+                    // With no cover to take a color from, candlelight instead of gray.
+                    PanelMaterial(glass: glass, tint: ui.showMedia ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
+                    Color.black.opacity(glass ? 0.26 : 0.3)
+                    LinearGradient(colors: [.clear, NotchInk.candle.opacity(ui.showMedia ? 0.03 : 0.06)], startPoint: .center, endPoint: .bottom)
                 }
-                if settings.backdrop == .aurora {
+                if settings.backdrop == .aurora, !plain {
                     Aurora(color: np.accent).opacity(0.6).transition(.opacity)
                 }
-                if settings.backdrop == .album, ui.showMedia, let art = np.artwork {
+                if settings.backdrop == .album, ui.showMedia, !plain, let art = np.artwork {
                     Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: open.width, height: total)
                         .blur(radius: 50)
@@ -7016,7 +9580,7 @@ struct NotchView: View {
                     // Light falling on a raised surface: a little brighter at the top.
                     LinearGradient(colors: [.white.opacity(0.06), .clear], startPoint: .top, endPoint: .center)
                 }
-                if glass {
+                if glass, !plain {
                     // A sheen from above, like light on a pane of glass.
                     LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.03), .clear], startPoint: .top, endPoint: .bottom)
                     // Not under a question, a message or the lyrics: they sit where the waves flow.
@@ -7037,22 +9601,28 @@ struct NotchView: View {
             }
 
             // Collapsed: pure black, it has to look like part of the hardware.
-            Color.black.opacity(ui.expanded ? 0 : 1)
+            Color.black.opacity(conversing || !ui.expanded ? 1 : 0)
+            if conversing {
+                LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: ui.notchH / max(1, total)), .init(color: NotchInk.ember, location: 1)],
+                               startPoint: .top, endPoint: .bottom).transition(.opacity)
+            }
 
-            if ui.expanded {
+            if let text = ui.nusyReply {
+                conversation(text).transition(.opacity)
+            } else if ui.expanded {
                 glassGroup(glass) { expanded }.transition(.asymmetric(insertion: contentInsertion(lifted: lifted),
                                                 removal: .opacity.animation(.easeOut(duration: 0.12))))
             } else if extended {
                 collapsed.transition(.opacity.combined(with: .scale(scale: 0.85)))
             }
         }
-        .modifier(NotchFrame(progress: ui.expanded ? 1 : 0, closed: closed, open: open, ooze: motion.ooze,
-                             scale: CGFloat(min(max(settings.notchScale, 0.85), Double(NotchState.maxScale))), glass: glass,
+        .modifier(NotchFrame(progress: isOpen ? 1 : 0, closed: closed, open: open, ooze: motion.ooze,
+                             scale: conversing ? 1 : CGFloat(min(max(settings.notchScale, 0.85), Double(NotchState.maxScale))), glass: glass,
                              roundness: CGFloat(settings.roundness), waiting: activities.waiting, sweep: ui.sweep, sweepColor: ui.sweepColor,
-                             effects: settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+                             effects: !conversing && settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
         // A ring spreads out of the notch when something arrives (Fluid and Lively).
         .background(alignment: .top) {
-            if motion.ripple && !ui.expanded {
+            if motion.ripple && !ui.expanded && !conversing {
                 Ripple(trigger: ui.pulse, color: ui.pulseColor, size: closed)
             }
         }
@@ -7060,10 +9630,11 @@ struct NotchView: View {
         .background(alignment: .bottom) {
             Capsule()
                 .fill(np.accent)
-                .frame(width: closed.width * 0.55, height: 3)
-                .blur(radius: 4)
-                .offset(y: 3)
-                .opacity(lifted && np.isPlaying && !ui.expanded ? 0.75 : 0)
+                .frame(width: closed.width * 0.42, height: 2)
+                .blur(radius: 3)
+                .offset(y: 2)
+                // A hint of light, not a smear over the window below.
+                .opacity(lifted && np.isPlaying && !ui.expanded && !conversing ? 0.35 : 0)
                 .animation(.easeInOut(duration: 0.4), value: np.isPlaying)
                 .allowsHitTesting(false)
         }
@@ -7071,7 +9642,7 @@ struct NotchView: View {
         // One drop target for the whole notch: where the item is let go decides shelf or shortcut.
         .coordinateSpace(name: "notchDrop")
         .onDrop(of: Shelf.dropTypes, delegate: NotchDrop(ui: ui, shelf: shelf))
-        .scaleEffect(x: ui.bump ? motion.bump.width : 1, y: ui.bump ? motion.bump.height : 1, anchor: .top)
+        .scaleEffect(x: ui.bump && !conversing ? motion.bump.width : 1, y: ui.bump && !conversing ? motion.bump.height : 1, anchor: .top)
         .animation(.spring(response: 0.22, dampingFraction: motion.bumpDamping), value: ui.bump)
         .scaleEffect(x: lift ? 1.04 : 1 + 0.045 * pull, y: lift ? 1.12 : 1 + 0.18 * pull, anchor: .top)
         .animation(.spring(response: 0.3, dampingFraction: 0.6), value: lift)
@@ -7087,12 +9658,70 @@ struct NotchView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .environment(\.colorScheme, .dark)
         .animation(motion.open, value: ui.expanded)
+        .animation(.easeOut(duration: 0.12), value: conversing)
+        .animation(conversing ? .easeOut(duration: 0.12) : motion.resize, value: ui.nusyReply)
         .animation(motion.resize, value: extended)
         .animation(motion.resize, value: ui.expandedSize.height)
         .animation(motion.resize, value: settings.sideScale)
         // Each new line: the chin stretches or shrinks to it, the words cross-fade.
         .animation(motion.resize, value: ui.lyric)
         .animation(.easeInOut(duration: 0.5), value: np.accent)
+    }
+
+    /// The sites at the end of an answer, as links.
+    private static func linked(_ text: String, _ sources: [NusySource]) -> AttributedString {
+        var a = AttributedString()
+        let lines = NusyReplyLayout.roles(text)
+        for (n, l) in lines.enumerated() {
+            var piece = AttributedString(l.line + (l.role == .lead ? " " : n < lines.count - 1 ? "\n" : ""))
+            piece.font = Font(NusyReplyLayout.font(l.role))
+            piece.foregroundColor = NotchInk.text.opacity(l.role == .body ? 0.78 : l.role == .caption ? 0.55 : 1)
+            a += piece
+        }
+        for s in sources {
+            guard let r = a.range(of: s.host, options: .backwards) else { continue }
+            a[r].link = s.url
+            a[r].underlineStyle = .single
+        }
+        return a
+    }
+
+    /// One content row inside the same NotchFrame, below the hardware camera area.
+    private func conversation(_ text: String) -> some View {
+        let layout = ui.replyLayout
+        return HStack(alignment: .top, spacing: 12) {
+            // As it is everywhere else: the one talking is the one you know.
+            NusyView(theme: settings.nusyTheme, motion: settings.nusyMotion, follow: false, height: 19, clickable: true)
+                .frame(width: 36, height: 24)
+                // Still listening: go on without calling.
+                .overlay(alignment: .bottom) {
+                    if ui.nusyHearing { HearingDots().offset(y: 10).transition(.opacity).help(L("stillListening")) }
+                }
+            ScrollView(.vertical) {
+                Text(Self.linked(text, ui.nusySources))
+                    .tint(NotchInk.text.opacity(0.75))
+                    .environment(\.openURL, OpenURLAction { NSWorkspace.shared.open($0); NusyBubble.shared.closeByClick(); return .handled })
+                    .lineSpacing(3)
+                    .multilineTextAlignment(.leading)
+                    .frame(width: layout.textWidth, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .scrollIndicators(.hidden)
+            .frame(width: layout.textWidth, height: layout.viewportHeight)
+            .overlay(alignment: .bottomLeading) {
+                if !ui.nusyActions.isEmpty {
+                    NusyActionRow(actions: ui.nusyActions).fixedSize().offset(y: NusyReplyLayout.buttonsHeight).transition(.opacity)
+                }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, layout.textTop)
+        .padding(.bottom, 20)
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .contentShape(Rectangle())
+        .onTapGesture { NusyBubble.shared.closeByClick() }
+        .help(L("bubbleClose"))
+        .accessibilityAction(named: Text(L("bubbleClose"))) { NusyBubble.shared.closeByClick() }
     }
 
     /// The open panel's content: out of a blur in the richer styles and motions, a plain fade in Minimal.
@@ -7135,6 +9764,33 @@ struct NotchView: View {
 
     private var micShown: Bool { mic.shown }
 
+    enum NusySpot { case left, right, none }
+
+    /// Where Nusy sits now. It gives way to what matters (a timer, an agent waiting or at work, the
+    /// shelf, the mic) and comes back when its side is free.
+    private var nusySpot: NusySpot {
+        guard settings.nusyInNotch else { return .none }
+        let activity = activities.items.first
+        let leftBusy = !np.hasMedia && (foco.session != nil || activity != nil || !shelf.isEmpty || micShown)
+        let rightBusy = foco.session != nil || activity?.state == .waiting || (np.hasMedia && activity?.state == .running)
+            || (!np.hasMedia && (activity != nil || !shelf.isEmpty))
+        switch settings.nusySide {
+        case .left: return leftBusy ? .none : .left
+        case .right: return rightBusy ? .none : .right
+        case .auto:
+            // With music it never covers the album: only a side showing the waves, the clock or nothing.
+            let leftFree = !leftBusy && !(np.hasMedia && settings.closedLeft == .cover)
+            let rightFree = !rightBusy && !(np.hasMedia && settings.closedRight == .cover)
+            return rightFree ? .right : (leftFree ? .left : .none)
+        }
+    }
+
+    private var nusy: some View {
+        NusyView(theme: settings.nusyTheme, motion: settings.nusyMotion, follow: settings.nusyFollow, height: (ui.notchH * 0.5).rounded(), clickable: true)
+            .help(settings.nusyClick ? L("nusyClickHelp") : "")
+            .transition(.opacity)
+    }
+
     /// Left: what's running, else what's playing, else the Foco phase, else the shelf, else the mic.
     /// Right: the activity's progress, the Foco countdown, the waveform, then the shelf count.
     private var collapsed: some View {
@@ -7142,8 +9798,11 @@ struct NotchView: View {
         // Right: the Foco countdown, then a question waiting for you, the waveform, the activity's
         // clock, and last the shelf count.
         let activity = activities.items.first
+        let spot = nusySpot
         return HStack {
-            if np.hasMedia {
+            if spot == .left {
+                nusy
+            } else if np.hasMedia {
                 closedSlot(settings.closedLeft)
                     // Something finished: a dot in its color (what's running is on the right).
                     .overlay(alignment: .bottomTrailing) {
@@ -7168,7 +9827,9 @@ struct NotchView: View {
                     .foregroundColor(mic.muted ? .red : .orange)
             }
             Spacer()
-            if foco.session != nil {
+            if spot == .right {
+                nusy
+            } else if foco.session != nil {
                 HStack(spacing: 3) {
                     // With music the cover is on the left: say here that these numbers are a timer.
                     if np.hasMedia {
@@ -7200,6 +9861,7 @@ struct NotchView: View {
             }
         }
         .foregroundColor(.white.opacity(0.8))
+        .animation(.easeInOut(duration: 0.35), value: nusySpot)
         .padding(.horizontal, 13)
         .frame(width: ui.notchW + ui.side * 2, height: ui.notchH)
         .frame(maxWidth: .infinity)
@@ -7215,12 +9877,6 @@ struct NotchView: View {
                     .frame(height: ui.notchH + NotchState.lyricHeight)
                     .offset(y: NotchState.lyricHeight)
                     .transition(.opacity)
-            }
-        }
-        // Like the orange privacy light: a dot at the edge while an app listens.
-        .overlay(alignment: .trailing) {
-            if micShown && (np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty) {
-                micDot.padding(.trailing, 4)
             }
         }
     }
@@ -7240,14 +9896,6 @@ struct NotchView: View {
         }
         .padding(.horizontal, 18)
         .frame(height: NotchState.lyricHeight)
-    }
-
-    private var micDot: some View {
-        Circle()
-            .fill(mic.muted ? Color.red : Color.orange)
-            .frame(width: 5, height: 5)
-            .shadow(color: (mic.muted ? Color.red : Color.orange).opacity(0.8), radius: 3)
-            .transition(.scale.combined(with: .opacity))
     }
 
     /// Bars that dance with the music, or a flowing wave in the Glass style.
@@ -7328,7 +9976,7 @@ struct NotchView: View {
                         .contentTransition(.numericText(countsDown: true))
                         .animation(.easeOut(duration: 0.3), value: Int(foco.remaining(at: ctx.date)))
                     if foco.isOwn {
-                        ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.45), box: 24) {
+                        ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.58), box: 24) {
                             withAnimation(.spring(response: 0.35)) { foco.stopOwn() }
                         }
                         .help(L("timerCancel"))
@@ -7356,7 +10004,7 @@ struct NotchView: View {
 
     private var lyricsButton: some View {
         ControlButton(symbol: ui.lyricsMode ? "quote.bubble.fill" : "quote.bubble", size: 15,
-                      color: ui.lyricsMode ? np.accent : .white.opacity(0.7)) { ui.lyricsMode.toggle() }
+                      color: ui.lyricsMode ? np.accent : .white.opacity(0.7), box: 34) { ui.lyricsMode.toggle() }
             .help(L("lyrics"))
     }
 
@@ -7431,28 +10079,47 @@ struct NotchView: View {
                     Text("-" + fmt(max(np.duration - pos, 0))).frame(width: 38, alignment: .trailing)
                 }
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
-                .foregroundColor(.white.opacity(0.5))
+                .foregroundColor(.white.opacity(0.6))
             }
             HStack(spacing: 0) {
                 HStack(spacing: 0) {
+                    if np.canLike {
+                        ControlButton(symbol: np.liked ? "heart.fill" : "heart", size: 16,
+                                      color: np.liked ? .pink : .white.opacity(0.7), box: 34) { np.setLiked() }
+                            .help(L(np.liked ? "unlikeSong" : "likeSong"))
+                            .accessibilityLabel(L(np.liked ? "unlikeSong" : "likeSong"))
+                    }
                     if settings.lyricsEnabled { lyricsButton }
                     if settings.mirrorEnabled {
-                        ControlButton(symbol: "camera", size: 15, color: .white.opacity(0.7)) { ui.mirrorOn = true }
+                        ControlButton(symbol: "camera", size: 15, color: .white.opacity(0.7), box: 34) { ui.mirrorOn = true }
                             .help(L("cameraMirror"))
                     }
-                    if np.isMusicApp {
-                        ControlButton(symbol: np.favorited ? "heart.fill" : "heart", size: 17,
-                                      color: np.favorited ? .pink : .white.opacity(0.7)) { np.toggleFavorite() }
-                    }
                 }
-                .frame(width: 118, alignment: .leading)
+                // The glyphs line up with the cover and the time above them, not their invisible boxes.
+                .padding(.leading, -9)
+                .frame(width: 106, alignment: .leading)
                 Spacer()
                 HStack(spacing: 0) {
-                    ControlButton(symbol: "backward.fill", size: 19) { np.previous() }
+                    if let on = np.current?.shuffle {
+                        ControlButton(symbol: "shuffle", size: 13, color: on ? np.accent : .white.opacity(0.5), box: 32) { np.setShuffle() }
+                            .disabled(np.current?.modesAllowed == false)
+                            .opacity(np.current?.modesAllowed == false ? 0.4 : 1)
+                            .help(L(np.current?.modesAllowed == false ? "spotifyBlocked" : on ? "shuffleOff" : "shuffleOn"))
+                            .accessibilityLabel(L(on ? "shuffleOff" : "shuffleOn"))
+                    }
+                    ControlButton(symbol: "backward.fill", size: 18, box: 36) { np.previous() }
                     ControlButton(symbol: np.isPlaying ? "pause.fill" : "play.fill", size: 26) { np.playPause() }
-                        .padding(.horizontal, 10)
-                    ControlButton(symbol: "forward.fill", size: 19) { np.next() }
+                        .padding(.horizontal, 3)
+                    ControlButton(symbol: "forward.fill", size: 18, box: 36) { np.next() }
+                    if let mode = np.current?.repeating {
+                        ControlButton(symbol: mode == .one ? "repeat.1" : "repeat", size: 13, color: mode == .off ? .white.opacity(0.5) : np.accent, box: 32) { np.setRepeat() }
+                            .disabled(np.current?.modesAllowed == false)
+                            .opacity(np.current?.modesAllowed == false ? 0.4 : 1)
+                            .help(L(np.current?.modesAllowed == false ? "spotifyBlocked" : mode == .off ? "repeatOn" : mode == .all && np.repeatsOne ? "repeatOne" : "repeatOff"))
+                            .accessibilityLabel(L(mode == .off ? "repeatOn" : mode == .all && np.repeatsOne ? "repeatOne" : "repeatOff"))
+                    }
                 }
+                .onAppear { np.refreshModes() }
                 .padding(.horizontal, settings.style == .basic ? 0 : 6)
                 .modifier(Surface(style: settings.style, shape: Capsule(), fallback: 0, elevated: 0.05))
                 // The system only lets us control the app it is currently reporting.
@@ -7464,7 +10131,8 @@ struct NotchView: View {
                     VolumeControl(open: volumeOpen)
                     if !volumeOpen.value { sourceSwitcher.transition(.opacity) }
                 }
-                .frame(width: 118, alignment: .trailing)
+                .padding(.trailing, -3)
+                .frame(width: 106, alignment: .trailing)
                 .animation(.spring(response: 0.3, dampingFraction: 0.85), value: volumeOpen.value)
             }
         }
@@ -7532,6 +10200,7 @@ struct NotchDrop: DropDelegate {
         if ui.launcherDropTargeted != shortcut { ui.launcherDropTargeted = shortcut }
         if ui.dropTargeted != !shortcut { ui.dropTargeted = !shortcut }
     }
+    func validateDrop(info: DropInfo) -> Bool { ui.nusyReply == nil }
     func dropEntered(info: DropInfo) { update(info) }
     func dropUpdated(info: DropInfo) -> DropProposal? { update(info); return DropProposal(operation: .copy) }
     func dropExited(info: DropInfo) {
@@ -7559,29 +10228,32 @@ struct NotchDrop: DropDelegate {
                 HStack(spacing: 4) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: NotchState.itemGap) {
-                            ForEach(shelf.items) { entry in ShelfItem(entry: entry, shelf: shelf) }
+                            ForEach(shelf.items) { entry in ShelfItem(entry: entry, shelf: shelf, big: ui.paged) }
                         }
                         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shelf.items)
                     }
-                    // AirDrop (or Messages, Mail…) for the selection, or everything.
-                    ControlButton(symbol: "square.and.arrow.up", size: 12, color: .white.opacity(0.45), box: 30) {
-                        shelf.share(shelf.selection.isEmpty ? shelf.items : shelf.items.filter { shelf.selection.contains($0.id) })
-                    }
-                    .help(L("shareShelf"))
-                    // With a selection the trash removes just that, otherwise everything.
-                    ControlButton(symbol: "trash", size: 12, color: .white.opacity(0.45), box: 30) {
-                        withAnimation(.spring(response: 0.35)) {
-                            shelf.selection.isEmpty ? shelf.clear() : shelf.remove(shelf.selection)
+                    Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1, height: ui.paged ? 72 : 46).padding(.horizontal, 4)
+                    VStack(spacing: ui.paged ? 10 : 4) {
+                        // AirDrop (or Messages, Mail…) for the selection, or everything.
+                        ControlButton(symbol: "square.and.arrow.up", size: 12, color: .white.opacity(0.7), box: 28) {
+                            shelf.share(shelf.selection.isEmpty ? shelf.items : shelf.items.filter { shelf.selection.contains($0.id) })
                         }
+                        .help(L("shareShelf"))
+                        // With a selection the trash removes just that, otherwise everything.
+                        ControlButton(symbol: "trash", size: 12, color: .white.opacity(0.7), box: 28) {
+                            withAnimation(.spring(response: 0.35)) {
+                                shelf.selection.isEmpty ? shelf.clear() : shelf.remove(shelf.selection)
+                            }
+                        }
+                        .help(shelf.selection.isEmpty ? L("clearShelf") : L("removeSelected", shelf.selection.count))
                     }
-                    .help(shelf.selection.isEmpty ? L("clearShelf") : L("removeSelected", shelf.selection.count))
                 }
-                .padding(6)
-                .modifier(Surface(style: settings.style, shape: RoundedRectangle(cornerRadius: 16, style: .continuous),
-                                  fallback: 0.05, elevated: 0.05))
+                .padding(.horizontal, 4).padding(.vertical, 6)
+                // One soft bed for the files, not a panel inside the panel.
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.055)))
             }
         }
-        .frame(height: NotchState.shelfHeight)
+        .frame(height: ui.paged ? NotchState.shelfPageHeight : NotchState.shelfHeight)
     }
 
     /// Live camera, mirrored like a real mirror, to check yourself before a call.
@@ -7620,8 +10292,10 @@ struct NotchDrop: DropDelegate {
     private func toastSection(_ t: NotchState.Toast) -> some View {
         HStack(spacing: 12) {
             Image(systemName: t.icon)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(t.ok ? .green : .orange)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill((t.ok ? Color.green : .orange).opacity(0.16)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.system(size: 13.5, weight: .semibold)).foregroundColor(.white)
                 if let detail = t.detail {
@@ -7667,9 +10341,9 @@ struct NotchDrop: DropDelegate {
             }
         }
         .animation(.spring(response: 0.55, dampingFraction: 0.86), value: ui.question.map { $0.id + ($0.question ?? "") })
-        .padding(.top, ui.notchH + 4)
+        .padding(.top, ui.notchH + NotchState.topPad)
         .padding(.horizontal, NotchState.hPad)
-        .padding(.bottom, 10)
+        .padding(.bottom, NotchState.bottomPad)
         .frame(width: ui.expandedSize.width, height: ui.expandedSize.height, alignment: .top)
         // Clicking the notch itself (the black band where the camera sits) toggles the mirror.
         .overlay(alignment: .top) {
@@ -7681,17 +10355,32 @@ struct NotchDrop: DropDelegate {
                 .allowsHitTesting(settings.mirrorEnabled)
         }
         // Beside the camera, like status lights built into the bezel: volume on the left, mic on the right.
-        .overlay(alignment: .top) { ears }
+        // A notice is only that: none of the open notch's buttons beside the camera.
+        .overlay(alignment: .top) { if ui.toast == nil { ears } }
+        .overlay(alignment: .topTrailing) { if ui.toast == nil { corner } }
+    }
+
+    /// In the band beside the camera, at the far end: ask Nusy, and the menu (also on a right click).
+    private var corner: some View {
+        HStack(spacing: 2) {
+            if settings.commandBarEnabled {
+                CornerButton(symbol: "sparkle", help: L("cmd.menu")) { CommandBar.shared.show() }
+            }
+            CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
+        }
+        .padding(.trailing, NotchState.hPad - 6)
+        .frame(height: ui.notchH)
     }
 
     private var ears: some View {
-        let earW = max(0, (ui.expandedSize.width - ui.notchW) / 2 - NotchState.hPad - 6)
+        // The buttons at the far end keep their own room, the same on both sides so the camera stays centered.
+        let earW = max(0, (ui.expandedSize.width - ui.notchW) / 2 - NotchState.hPad - 6 - 56)
         return HStack(spacing: 0) {
             ZStack {
                 if let l = ui.level { levelView(l) }
             }
             .frame(width: earW, alignment: .trailing)
-            Spacer(minLength: ui.notchW + 12)
+            Color.clear.frame(width: ui.notchW + 12)
             ZStack {
                 if micShown {
                     Button { NotificationCenter.default.post(name: AppDelegate.micToggleRequested, object: nil) } label: {
@@ -7709,7 +10398,7 @@ struct NotchDrop: DropDelegate {
             }
             .frame(width: earW, alignment: .leading)
         }
-        .padding(.horizontal, NotchState.hPad)
+        .frame(maxWidth: .infinity)
         .frame(height: ui.notchH)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: ui.level)
         .animation(.spring(response: 0.3, dampingFraction: 0.7), value: mic.muted)
@@ -7772,7 +10461,7 @@ struct NotchDrop: DropDelegate {
         .animation(.spring(response: 0.38, dampingFraction: 0.8), value: activities.items)
     }
 
-    /// One page at a time, sliding sideways, with the dots below.
+    /// One page at a time, sliding sideways, with the tabs below.
     private var pagedSections: some View {
         let current = ui.currentPage
         let forward = ui.pageForward
@@ -7787,8 +10476,8 @@ struct NotchDrop: DropDelegate {
             }
             // Shorter pages sit in the middle of the shared height.
             .frame(height: ui.pagedHeight, alignment: .center)
-            PageDots(pages: ui.pages, current: current, accent: np.accent) { ui.go(to: $0) }
-                .frame(height: NotchState.dotsHeight)
+            NotchTabs(pages: ui.pages, current: current, accent: np.accent, mainIsFocus: !ui.showMedia, shelf: shelf.items.count,
+                      activities: activities.items.count, waiting: activities.waiting) { ui.choose($0) }
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.86), value: current)
     }
@@ -7829,18 +10518,28 @@ struct NotchDrop: DropDelegate {
                 if ui.activityRows > 0 || ui.showFocus || ui.showMedia { hairline }
                 shelfSection.modifier(rise(3))
             }
+            if ui.isEmpty && ui.showLauncher {
+                HStack(spacing: 6) {
+                    Image(systemName: "music.note").font(.system(size: 10.5, weight: .semibold))
+                    Text(L("nothingPlaying")).fontWeight(.semibold)
+                    Text("·").opacity(0.5)
+                    Text(L("dragHint")).opacity(0.75)
+                }
+                .font(.system(size: 11.5)).foregroundColor(.white.opacity(0.5)).lineLimit(1)
+                .frame(maxWidth: .infinity).frame(height: NotchState.emptyNoteHeight)
+            }
             if ui.showLauncher {
                 hairline
                 LauncherView(launcher: Launcher.shared, accent: np.accent)
                     .frame(height: ui.launcherHeight)
                     .modifier(rise(4))
             }
-            if ui.isEmpty {
+            if ui.isEmpty && !ui.showLauncher {
                 VStack(spacing: 4) {
                     Label(L("nothingPlaying"), systemImage: "music.note")
                         .font(.system(size: 13, weight: .medium)).foregroundColor(.white.opacity(0.55))
                     Text(L("dragHint"))
-                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.35))
+                        .font(.system(size: 11)).foregroundColor(.white.opacity(0.56))
                     if settings.mirrorEnabled {
                         Button { ui.mirrorOn = true } label: {
                             Label(L("cameraMirror"), systemImage: "camera")
@@ -7887,9 +10586,15 @@ final class Permissions: ObservableObject {
     }
 
     func refresh() {
+        let before = states
         queue.async {
             var s: [String: State] = [:]
-            for p in Player.allCases { s[p.bundleID] = Self.check(p.bundleID, ask: false) }
+            for p in Player.allCases {
+                // A player that isn't open can't answer: asking anyway, every 2 s, only filled the system log.
+                // What was known stays until it opens again.
+                let open = !NSRunningApplication.runningApplications(withBundleIdentifier: p.bundleID).isEmpty
+                s[p.bundleID] = open || before[p.bundleID] == nil ? Self.check(p.bundleID, ask: false) : before[p.bundleID]
+            }
             let cam: State
             switch AVCaptureDevice.authorizationStatus(for: .video) {
             case .authorized: cam = .granted
@@ -7897,6 +10602,8 @@ final class Permissions: ObservableObject {
             default: cam = .ask
             }
             DispatchQueue.main.async {
+                let newly = s.contains { $0.value == .granted && self.states[$0.key] != .granted && self.states[$0.key] != nil } || (cam == .granted && self.camera != .granted)
+                defer { if newly { SettingsWindow.shared.comeBack() } }
                 self.states = s
                 if self.camera != cam { self.camera = cam }
                 let scr: State = CGPreflightScreenCaptureAccess() ? .granted : .ask
@@ -7907,6 +10614,7 @@ final class Permissions: ObservableObject {
 
     /// macOS only asks while the target app is running, so open it quietly first if needed.
     func request(_ bundleID: String) {
+        SettingsWindow.shared.expectReturn()
         let running = !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
         if !running, let url = appURL(bundleID) {
             let config = NSWorkspace.OpenConfiguration()
@@ -7915,11 +10623,13 @@ final class Permissions: ObservableObject {
         }
         queue.asyncAfter(deadline: .now() + (running ? 0 : 2.5)) {
             _ = Self.check(bundleID, ask: true)
-            self.refresh()
+            // refresh() reads what's shown, so it starts on the main thread.
+            DispatchQueue.main.async { self.refresh(); SettingsWindow.shared.comeBack() }
         }
     }
 
     func requestScreen() {
+        SettingsWindow.shared.expectReturn()
         // Only the first request shows a prompt; after that, go to the settings pane.
         if !CGRequestScreenCaptureAccess(),
            let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -7929,32 +10639,21 @@ final class Permissions: ObservableObject {
     }
 
     func requestCamera() {
-        AVCaptureDevice.requestAccess(for: .video) { _ in self.refresh() }
+        SettingsWindow.shared.expectReturn()
+        AVCaptureDevice.requestAccess(for: .video) { _ in self.refresh(); DispatchQueue.main.async { SettingsWindow.shared.comeBack() } }
     }
 
     func openSystemSettings() {
+        SettingsWindow.shared.expectReturn()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
             NSWorkspace.shared.open(url)
         }
     }
 }
 
-/// Frosted group with a small caption, like the panes in System Settings.
+/// A captioned card: the same as in Settings, so the welcome screen and Settings look like one app.
 func glassSection<Content: View>(_ title: String, @ViewBuilder _ content: () -> Content) -> some View {
-    VStack(alignment: .leading, spacing: 7) {
-        if !title.isEmpty {
-            Text(title.uppercased())
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundColor(.secondary)
-                .padding(.leading, 4)
-        }
-        content()
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.04)],
-                                             startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
-    }
+    SettingsSectionCard(title, content: content)
 }
 
 /// Optional extras, shared by the walkthrough, Settings and the notch menu's submenu.
@@ -7993,13 +10692,14 @@ struct AddOnsList: View {
                 addon(L("addonGlow"), L("addonGlowHint"), $settings.edgeGlowEnabled)
                 addon(L("addonBattery"), L("addonBatteryHint"), $settings.batteryEnabled)
                 addon(L("addonOpenKey"), L("addonOpenKeyHint"), $settings.openKeyEnabled)
+                addon(L("addonCommand"), L("addonCommandHint"), $settings.commandBarEnabled)
             }
             // Only for people who have the Foco study-timer app.
             if appURL(FocoTimer.bundleID) != nil {
                 Toggle(L("showFoco"), isOn: $settings.showFoco)
             }
         }
-        .toggleStyle(.switch)
+        .toggleStyle(SettingsSwitchStyle())
         .controlSize(.small)
         .font(.system(size: 13))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -8009,7 +10709,7 @@ struct AddOnsList: View {
         VStack(alignment: .leading, spacing: 2) {
             Toggle(title, isOn: on)
             Text(hint)
-                .font(.system(size: 10.5))
+                .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -8026,8 +10726,8 @@ struct LauncherSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(L("launcherShow"), isOn: $settings.launcherEnabled).toggleStyle(.switch).controlSize(.small)
-            Text(L("launcherHint")).font(.system(size: 10.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Toggle(L("launcherShow"), isOn: $settings.launcherEnabled).toggleStyle(SettingsSwitchStyle()).font(.system(size: 13))
+            Text(L("launcherHint")).font(.system(size: 11.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             if settings.launcherEnabled {
                 ForEach(launcher.items) { item in
                     HStack(spacing: 8) {
@@ -8043,7 +10743,7 @@ struct LauncherSettings: View {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(item.title).font(.system(size: 12))
                             Text(item.kind == .site ? item.target : L("kind." + item.kind.rawValue))
-                                .font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                                .font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer()
                         Button { launcher.move(item, by: -1) } label: { Image(systemName: "chevron.up") }
@@ -8056,13 +10756,13 @@ struct LauncherSettings: View {
                 }
                 HStack(spacing: 6) {
                     TextField(L("launcherSitePlaceholder"), text: $site.value)
-                        .textFieldStyle(.roundedBorder).controlSize(.small)
+                        .textFieldStyle(SettingsFieldStyle()).controlSize(.small)
                         .onSubmit(addSite)
                     Button(L("add"), action: addSite).controlSize(.small)
                         .disabled(site.value.isEmpty || launcher.tiles.count >= Launcher.maxTiles)
                 }
                 if bad.value {
-                    Text(L("launcherBadSite")).font(.system(size: 10.5)).foregroundColor(.red)
+                    Text(L("launcherBadSite")).font(.system(size: 11.5)).foregroundColor(.red)
                 }
                 HStack(spacing: 8) {
                     Button(L("launcherAddApp")) { pickApp() }
@@ -8164,25 +10864,21 @@ struct MotionSettings: View {
     @ObservedObject var settings = Settings.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("", selection: $settings.motion) {
-                ForEach(Settings.Motion.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            SettingsTabs(all: Settings.Motion.allCases, selection: $settings.motion, title: \.title)
             Text(L("motionHint"))
-                .font(.system(size: 10.5))
+                .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 Text(L("motionSpeed")).font(.system(size: 13)).frame(width: 90, alignment: .leading)
-                Text(L("slower")).font(.system(size: 10.5)).foregroundColor(.secondary)
+                Text(L("slower")).font(.system(size: 11.5)).foregroundColor(.secondary)
                 Slider(value: $settings.motionSpeed, in: 0.6...1.6)
-                Text(L("faster")).font(.system(size: 10.5)).foregroundColor(.secondary)
+                Text(L("faster")).font(.system(size: 11.5)).foregroundColor(.secondary)
             }
             .disabled(settings.motion == .minimal)
             .opacity(settings.motion == .minimal ? 0.5 : 1)
             Toggle(L("magnetism"), isOn: $settings.magnetism)
-                .toggleStyle(.switch)
+                .toggleStyle(SettingsSwitchStyle())
                 .controlSize(.small)
                 .font(.system(size: 13))
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
@@ -8212,8 +10908,7 @@ struct AgentPrefs: View {
             Toggle(L("privateAgents"), isOn: $settings.privateAgents)
             Toggle(L("duckForAgents"), isOn: $settings.duckForAgents)
             Toggle(L("agentActions"), isOn: $settings.agentActions)
-                .toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
-            Text(L("approveKeys")).font(.system(size: 10.5)).foregroundColor(.secondary)
+            Text(L("approveKeys")).font(.system(size: 11.5)).foregroundColor(.secondary)
             HStack {
                 Button(L("verifyAgents")) { verify() }.controlSize(.small).disabled(checking.value)
                 if checking.value { ProgressView().controlSize(.small).scaleEffect(0.7) }
@@ -8234,7 +10929,7 @@ struct AgentPrefs: View {
                     HStack(spacing: 8) {
                         VStack(alignment: .leading, spacing: 0) {
                             Text(rule.command).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                            Text((rule.folder as NSString).abbreviatingWithTildeInPath).font(.system(size: 10)).foregroundColor(.secondary).lineLimit(1)
+                            Text((rule.folder as NSString).abbreviatingWithTildeInPath).font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1)
                         }
                         Spacer()
                         Button(L("remove")) {
@@ -8246,6 +10941,7 @@ struct AgentPrefs: View {
                 }
             }
         }
+        .font(.system(size: 13))
         .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear { rules.value = TrustedCommands.all() }
     }
@@ -8264,6 +10960,7 @@ struct AgentPrefs: View {
 }
 
 struct ThemeSettings: View {
+    enum AccentFrom: String, CaseIterable, Identifiable { case album, fixed; var id: String { rawValue } }
     @ObservedObject var settings = Settings.shared
     static let swatches = ["#FF5E57", "#FF9F0A", "#FFD60A", "#30D158", "#40C8E0", "#0A84FF", "#8A5CF6", "#FF2D92", "#FFFFFF"]
 
@@ -8273,24 +10970,14 @@ struct ThemeSettings: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            SettingsChoice(name: L("backdropTitle"), all: Settings.Backdrop.allCases, selection: $settings.backdrop, title: \.title)
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("backdropTitle")).font(.system(size: 12))
-                Picker("", selection: $settings.backdrop) {
-                    ForEach(Settings.Backdrop.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden()
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text(L("accentColor")).font(.system(size: 12))
-                Picker("", selection: Binding(get: { settings.accentHex != nil },
-                                              set: { settings.accentHex = $0 ? (settings.accentHex ?? "#8A5CF6") : nil })) {
-                    Text(L("accentAlbum")).tag(false)
-                    Text(L("accentFixed")).tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden()
+                SettingsChoice(name: L("accentColor"), all: AccentFrom.allCases,
+                               selection: Binding(get: { settings.accentHex != nil ? .fixed : .album },
+                                                  set: { settings.accentHex = $0 == .fixed ? (settings.accentHex ?? "#8A5CF6") : nil })) { L($0 == .fixed ? "accentFixed" : "accentAlbum") }
                 if settings.accentHex != nil {
                     HStack(spacing: 7) {
-                        ForEach(Self.swatches, id: \.self) { hex in
+                        ForEach(Array(Self.swatches.enumerated()), id: \.offset) { index, hex in
                             let on = settings.accentHex == hex
                             Button { settings.accentHex = hex } label: {
                                 Circle().fill(Color(hex: hex) ?? .white)
@@ -8300,19 +10987,21 @@ struct ThemeSettings: View {
                                     .animation(.spring(response: 0.25, dampingFraction: 0.65), value: on)
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel(L("color." + ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink", "white"][index]))
+                            .accessibilityAddTraits(on ? [.isSelected] : [])
                         }
-                        ColorPicker("", selection: pick, supportsOpacity: false).labelsHidden().controlSize(.small)
+                        ColorPicker(L("accentColor"), selection: pick, supportsOpacity: false).labelsHidden().controlSize(.small)
                     }
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
             .animation(.spring(response: 0.3, dampingFraction: 0.85), value: settings.accentHex != nil)
             HStack {
-                Text(L("roundness")).font(.system(size: 12))
+                Text(L("roundness")).font(.system(size: 13))
                 Slider(value: $settings.roundness, in: 0.4...1.5)
             }
             Toggle(L("eventEffects"), isOn: $settings.eventEffects)
-                .toggleStyle(.switch).controlSize(.small).font(.system(size: 12))
+                .toggleStyle(SettingsSwitchStyle()).controlSize(.small).font(.system(size: 13))
             HStack {
                 Spacer()
                 Button(L("tryIt")) { NotificationCenter.default.post(name: Settings.previewRequested, object: nil) }
@@ -8329,19 +11018,16 @@ struct ClosedLayoutSettings: View {
         VStack(alignment: .leading, spacing: 10) {
             row(L("closedLeft"), $settings.closedLeft)
             row(L("closedRight"), $settings.closedRight)
-            Text(L("closedHint")).font(.system(size: 10.5)).foregroundColor(.secondary)
+            Text(L("closedHint")).font(.system(size: 11.5)).foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
     private func row(_ title: String, _ value: Binding<Settings.ClosedSlot>) -> some View {
         HStack {
-            Text(title).font(.system(size: 12))
+            Text(title).font(.system(size: 13))
             Spacer()
-            Picker("", selection: value) {
-                ForEach(Settings.ClosedSlot.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden().frame(width: 270)
+            SettingsTabs(all: Settings.ClosedSlot.allCases, selection: value, title: \.title, height: 26).frame(width: 340)
         }
     }
 }
@@ -8353,7 +11039,7 @@ struct SizeSettings: View {
             row(L("notchSize"), $settings.notchScale, 0.85...1.25)
             row(L("sideSize"), $settings.sideScale, 0.7...1.6)
             Text(L("sizeHint"))
-                .font(.system(size: 10.5))
+                .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -8419,7 +11105,7 @@ struct SetupRow<Trailing: View>: View {
                 .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(color.opacity(0.15)))
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 12.5, weight: .semibold))
-                Text(hint).font(.system(size: 10.5)).foregroundColor(hintColor)
+                Text(hint).font(.system(size: 11.5)).foregroundColor(hintColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
@@ -8519,33 +11205,31 @@ struct PermissionsList: View {
     var body: some View {
         VStack(spacing: 10) {
             ForEach(Player.allCases, id: \.self) { p in
-                if p != Player.allCases.first { Divider().opacity(0.5) }
+                if p != Player.allCases.first { SettingsLine() }
                 playerRow(p)
             }
             if settings.mirrorEnabled {
-                Divider().opacity(0.5)
+                SettingsLine()
                 cameraRow
             }
             if settings.ocrEnabled {
-                Divider().opacity(0.5)
+                SettingsLine()
                 screenRow
             }
         }
     }
 
     private var allowed: some View {
-        Label(L("allowed"), systemImage: "checkmark.circle.fill")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.green)
+        SettingsAllowed()
     }
 
     private func row<Status: View>(icon: AnyView, title: String, hint: String?, @ViewBuilder status: () -> Status) -> some View {
-        HStack(spacing: 10) {
-            icon.frame(width: 26, height: 26)
+        HStack(spacing: 12) {
+            icon.frame(width: 32, height: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 if let hint {
-                    Text(hint).font(.system(size: 10.5)).foregroundColor(.secondary)
+                    Text(hint).font(.system(size: 11.5)).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -8555,7 +11239,7 @@ struct PermissionsList: View {
     }
 
     private func symbol(_ name: String) -> AnyView {
-        AnyView(Image(systemName: name).font(.system(size: 14)).foregroundColor(.white.opacity(0.85)))
+        AnyView(SettingsTile(symbol: name))
     }
 
     private func playerRow(_ p: Player) -> some View {
@@ -8569,7 +11253,7 @@ struct PermissionsList: View {
             case .denied:
                 Button(L("openSettings")) { perms.openSystemSettings() }.controlSize(.small)
             case .ask:
-                Button(L("allow")) { perms.request(p.bundleID) }.controlSize(.small)
+                Button(L("allow")) { perms.request(p.bundleID) }.buttonStyle(SettingsPillStyle(primary: true)).controlSize(.small)
             }
         }
     }
@@ -8582,7 +11266,7 @@ struct PermissionsList: View {
             case .denied:
                 Button(L("openSettings")) { CameraMirror.openPrivacySettings() }.controlSize(.small)
             default:
-                Button(L("allow")) { perms.requestCamera() }.controlSize(.small)
+                Button(L("allow")) { perms.requestCamera() }.buttonStyle(SettingsPillStyle(primary: true)).controlSize(.small)
             }
         }
     }
@@ -8596,212 +11280,7 @@ struct PermissionsList: View {
                     onScreenRequest()
                     perms.requestScreen()
                 }
-                .controlSize(.small)
-            }
-        }
-    }
-}
-
-final class SettingsModel: ObservableObject {
-    enum Pane: String, CaseIterable, Identifiable {
-        case general, appearance, motion, agents, addons, permissions
-        var id: String { rawValue }
-        var title: String { L(rawValue == "general" ? "general" : rawValue) }
-        var icon: String {
-            switch self {
-            case .general: return "gearshape.fill"
-            case .appearance: return "paintbrush.fill"
-            case .motion: return "wand.and.stars"
-            case .agents: return "sparkles"
-            case .addons: return "puzzlepiece.extension.fill"
-            case .permissions: return "hand.raised.fill"
-            }
-        }
-        var color: Color {
-            switch self {
-            case .general: return .gray
-            case .appearance: return .purple
-            case .motion: return .pink
-            case .agents: return .orange
-            case .addons: return .green
-            case .permissions: return .blue
-            }
-        }
-    }
-    /// The pane the next Settings window opens on.
-    static var startPane: Pane = .general
-    @Published var pane: Pane = SettingsModel.startPane
-}
-
-/// Settings in landscape, like System Settings: sections on the left, their options on the right.
-struct SettingsView: View {
-    @ObservedObject var settings = Settings.shared
-    @ObservedObject var perms: Permissions
-    var lid: LidSensor?
-    @StateObject private var model = SettingsModel()
-    @Namespace private var highlight
-
-    var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-                .frame(width: 214)
-                .background(Color.black.opacity(0.18))
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
-            ZStack(alignment: .topLeading) {
-                ScrollView {
-                    content(model.pane)
-                        .padding(.horizontal, 28)
-                        .padding(.top, 30)
-                        .padding(.bottom, 24)
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                }
-                .id(model.pane)
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)), removal: .opacity))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-        .frame(width: 780, height: 500)
-        .background(VisualEffect(material: .hudWindow).ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        // Switches that are on read as on: in your highlight color, not the gray of a graphite accent.
-        .tint(Settings.shared.fixedAccent ?? .blue)
-        .animation(.spring(response: 0.34, dampingFraction: 0.86), value: model.pane)
-        .animation(.easeInOut(duration: 0.2), value: settings.language)
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable()
-                    .frame(width: 38, height: 38)
-                    .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("NotchUser").font(.system(size: 15, weight: .bold))
-                    Text("v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""))
-                        .font(.system(size: 11)).foregroundColor(.secondary)
-                }
-            }
-            .padding(.horizontal, 8)
-            .padding(.top, 44)
-            .padding(.bottom, 16)
-            ForEach(SettingsModel.Pane.allCases) { pane in sidebarRow(pane) }
-            Spacer()
-            Text(L("tip"))
-                .font(.system(size: 10.5))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 8)
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 16)
-    }
-
-    private func sidebarRow(_ pane: SettingsModel.Pane) -> some View {
-        let on = model.pane == pane
-        return Button { model.pane = pane } label: {
-            HStack(spacing: 10) {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(pane.color.gradient)
-                    .frame(width: 24, height: 24)
-                    .overlay(Image(systemName: pane.icon).font(.system(size: 11.5, weight: .semibold)).foregroundColor(.white))
-                    .scaleEffect(on ? 1.06 : 1)
-                Text(pane.title).font(.system(size: 13, weight: on ? .semibold : .regular))
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background {
-                if on {
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.white.opacity(0.12))
-                        .matchedGeometryEffect(id: "highlight", in: highlight)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder private func content(_ pane: SettingsModel.Pane) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(pane.title).font(.system(size: 22, weight: .bold))
-            switch pane {
-            case .general:
-                glassSection(L("language")) {
-                    Picker("", selection: $settings.language) {
-                        ForEach(Settings.Language.allCases) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                }
-                glassSection(L("behavior")) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(L("peekOnTrack"), isOn: $settings.peekOnTrackChange)
-                        Toggle(L("pages"), isOn: $settings.pagesEnabled)
-                        Toggle(L("otherScreens"), isOn: $settings.showOnAllScreens)
-                        LaunchAtLoginToggle(settings: settings)
-                        Toggle(L("checkUpdates"), isOn: $settings.checkUpdates)
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .font(.system(size: 13))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Button {
-                    SettingsWindow.shared.show(welcome: true)
-                } label: {
-                    Label(L("welcomeAgain"), systemImage: "sparkles")
-                }
-                .controlSize(.small)
-                .padding(.leading, 4)
-            case .appearance:
-                glassSection("") { StylePicker() }
-                glassSection(L("theme")) { ThemeSettings() }
-                glassSection(L("closedLayout")) { ClosedLayoutSettings() }
-            case .motion:
-                glassSection(L("motion")) { MotionSettings() }
-                glassSection(L("size")) { SizeSettings() }
-            case .agents:
-                // NotchUser's own thing: everything about the coding agents in one place.
-                glassSection("") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle(L("addonActivities"), isOn: $settings.activitiesEnabled.animation(.spring(response: 0.35)))
-                            .toggleStyle(.switch).controlSize(.small).font(.system(size: 13))
-                        Text(L("activitiesHint")).font(.system(size: 10.5)).foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if settings.activitiesEnabled {
-                            ActivitiesSetup().transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if settings.activitiesEnabled {
-                    glassSection(L("agentPrefs")) { AgentPrefs() }
-                }
-                glassSection(L("terminalActivities")) { ActivitiesHelp() }
-            case .addons:
-                glassSection(L("addonLauncher")) { LauncherSettings() }
-                glassSection("") { AddOnsList(extras: true, showActivities: false) }
-                Text(L("addonsSub"))
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 4)
-                if settings.lidPauseEnabled, let lid {
-                    glassSection(L("addonLid")) { LidSettings(lid: lid) }
-                }
-            case .permissions:
-                glassSection("") {
-                    VStack(spacing: 10) {
-                        PermissionsList(perms: perms)
-                        Text(L("permHint"))
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                .buttonStyle(SettingsPillStyle(primary: true)).controlSize(.small)
             }
         }
     }
@@ -8849,13 +11328,19 @@ struct OnboardingView: View {
             footer
         }
         .padding(.horizontal, 28)
-        .padding(.top, 36)
+        .padding(.top, 40)
         .padding(.bottom, 22)
         .frame(width: 500, height: 610)
-        .background(VisualEffect(material: .hudWindow).ignoresSafeArea())
+        // Settings' own look: black, the Aurora, the same cards, switches and buttons.
+        .background {
+            SettingsBackdrop(scene: settings.settingsScene)
+                .overlay(LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .top, endPoint: .center))
+                .ignoresSafeArea()
+        }
         .environment(\.colorScheme, .dark)
-        // Switches that are on read as on: in your highlight color, not the gray of a graphite accent.
-        .tint(Settings.shared.fixedAccent ?? .blue)
+        .tint(SettingsInk.accent)
+        .toggleStyle(SettingsSwitchStyle())
+        .buttonStyle(SettingsPillStyle())
         .animation(.spring(response: 0.42, dampingFraction: 0.86), value: model.page)
         .animation(.easeInOut(duration: 0.2), value: settings.language)
     }
@@ -8864,10 +11349,10 @@ struct OnboardingView: View {
 
     private var welcomePage: some View {
         VStack(spacing: 14) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable()
-                .frame(width: 88, height: 88)
-                .shadow(color: .black.opacity(0.45), radius: 14, y: 6)
+            // Nusy says hello first: the face of the app, alive.
+            NusyAlive(look: .body(dark: settings.nusyTheme == .dark), awake: true, hop: 1)
+                .frame(width: 96, height: 52)
+                .padding(.bottom, 4)
             Text(L("welcomeTitle")).font(.system(size: 26, weight: .bold))
             Text(L("welcomeSub"))
                 .font(.system(size: 14))
@@ -8876,11 +11361,7 @@ struct OnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer().frame(height: 8)
             glassSection(L("language")) {
-                Picker("", selection: $settings.language) {
-                    ForEach(Settings.Language.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                SettingsTabs(all: Settings.Language.allCases, selection: $settings.language, title: \.title)
             }
             glassSection(L("appearance")) {
                 StylePicker()
@@ -8903,11 +11384,9 @@ struct OnboardingView: View {
 
     private func feature(_ icon: String, _ color: Color, _ title: String, _ detail: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(color.gradient)
-                .frame(width: 40, height: 40)
-                .overlay(Image(systemName: icon).font(.system(size: 18, weight: .semibold)).foregroundColor(.white))
-                .shadow(color: color.opacity(0.45), radius: 8, y: 3)
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundColor(SettingsInk.accent)
+                .frame(width: 38, height: 38)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(SettingsInk.accent.opacity(0.13)))
             Text(title).font(.system(size: 14, weight: .semibold))
             Text(detail)
                 .font(.system(size: 11.5))
@@ -8915,11 +11394,11 @@ struct OnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, minHeight: 168, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .strokeBorder(LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.03)], startPoint: .top, endPoint: .bottom), lineWidth: 0.7))
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(SettingsInk.card))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(SettingsInk.line, lineWidth: 1))
+        .modifier(SettingsRise())
     }
 
     /// Every add-on, the agents among them: a page of its own that scrolls, so nothing is cut off.
@@ -8956,18 +11435,14 @@ struct OnboardingView: View {
     private var readyPage: some View {
         VStack(spacing: 14) {
             Spacer(minLength: 0)
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 52))
-                .foregroundStyle(.green)
-                .shadow(color: .green.opacity(0.4), radius: 14)
-                .symbolEffect(.bounce, value: model.page)
+            // Ready: Nusy hops for it.
+            NusyAlive(look: .body(dark: settings.nusyTheme == .dark), awake: true, hop: model.page)
+                .frame(width: 96, height: 52)
             Text(L("readyTitle")).font(.system(size: 24, weight: .bold))
             glassSection(L("behavior")) {
                 VStack(alignment: .leading, spacing: 9) {
                     LaunchAtLoginToggle(settings: settings)
                 }
-                .toggleStyle(.switch)
-                .controlSize(.small)
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -9010,7 +11485,7 @@ struct OnboardingView: View {
             HStack(spacing: 7) {
                 ForEach(0..<OnboardingModel.pages, id: \.self) { i in
                     Capsule()
-                        .fill(Color.white.opacity(i == model.page ? 0.9 : 0.25))
+                        .fill(i == model.page ? SettingsInk.accent : Color.white.opacity(0.22))
                         .frame(width: i == model.page ? 18 : 7, height: 7)
                 }
             }
@@ -9022,14 +11497,804 @@ struct OnboardingView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.black)
                     .frame(width: 96, height: 32)
-                    .background(Capsule().fill(Color.white))
-                    .shadow(color: .white.opacity(0.18), radius: 8)
+                    .background(Capsule().fill(SettingsInk.accent))
+                    .shadow(color: SettingsInk.accent.opacity(0.3), radius: 8)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
             .frame(width: 110, alignment: .trailing)
         }
+    }
+}
+
+// MARK: - Command bar: type what you want, the notch does it
+
+/// One thing typed, understood: what it will do (shown before Enter) and doing it.
+struct NotchCommand {
+    var title: String
+    var icon: String
+    /// A question ("what time is it"): the toast it returns is the answer, said by Nusy.
+    var answers = false
+    var completionIsDeferred = false
+    var run: () -> NotchState.Toast?
+
+    init(title: String, icon: String, answers: Bool = false, completionIsDeferred: Bool = false, run: @escaping () -> NotchState.Toast?) {
+        self.title = title; self.icon = icon; self.answers = answers; self.completionIsDeferred = completionIsDeferred; self.run = run
+    }
+}
+
+/// Reads plain sentences in English, Portuguese or Spanish ("abre o spotify", "timer 10 min",
+/// "next", "nota comprar pão") into local actions. Weather uses the explicitly supplied city online.
+enum CommandReader {
+    /// An app by the name on disk ("Calculator") and the one the Mac shows you ("Calculadora").
+    struct App { let name: String; let shown: String; let url: URL }
+    /// Installed apps, read when the bar opens (a few hundred names, a few milliseconds).
+    static var apps: [App] = []
+    static var shortcuts: [String] = []
+    static weak var np: NowPlaying?
+
+    private static var refreshedAt = Date.distantPast
+    /// The app list, read again only when it may be out of date (it costs a folder scan).
+    static func refreshIfStale() {
+        if apps.isEmpty || Date().timeIntervalSince(refreshedAt) > 120 { refresh() }
+    }
+
+    static func refresh() {
+        refreshedAt = Date()
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser.path
+        var found: [App] = []
+        for dir in ["/Applications", "/Applications/Utilities", "/System/Applications", "/System/Applications/Utilities", home + "/Applications"] {
+            for name in (try? fm.contentsOfDirectory(atPath: dir)) ?? [] where name.hasSuffix(".app") {
+                let path = dir + "/" + name
+                let shown = fm.displayName(atPath: path).replacingOccurrences(of: ".app", with: "")
+                found.append(App(name: String(name.dropLast(4)), shown: shown, url: URL(fileURLWithPath: path)))
+            }
+        }
+        // The Finder lives with the system's own apps.
+        let finder = "/System/Library/CoreServices/Finder.app"
+        if fm.fileExists(atPath: finder) { found.append(App(name: "Finder", shown: "Finder", url: URL(fileURLWithPath: finder))) }
+        apps = found
+        Launcher.availableShortcuts { shortcuts = $0 }
+    }
+
+    static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// "10 min", "1 hora e 30", "90 segundos" → what FocoTimer.parse reads ("10m", "1h30m", "90s").
+    static func duration(_ text: String) -> TimeInterval? {
+        var t = " " + fold(text) + " "
+        let units: [([String], String)] = [
+            (["horas", "hora", "hours", "hour", "hrs", "hr"], "h"),
+            (["minutos", "minuto", "minutes", "minute", "mins", "min"], "m"),
+            (["segundos", "segundo", "seconds", "second", "secs", "seg", "sec"], "s"),
+        ]
+        for (words, unit) in units {
+            for w in words { t = t.replacingOccurrences(of: " " + w + " ", with: unit + " ") }
+        }
+        for joiner in [" e ", " and ", " y "] { t = t.replacingOccurrences(of: joiner, with: " ") }
+        let compact = t.replacingOccurrences(of: " ", with: "")
+        guard !compact.isEmpty else { return nil }
+        // "1h30" means 1 h 30 min.
+        if compact.range(of: #"^\d+h\d+$"#, options: .regularExpression) != nil { return FocoTimer.parse(compact + "m") }
+        return FocoTimer.parse(compact)
+    }
+
+    /// The words that ask for something, and what's left after them.
+    private static func split(_ t: String, _ verbs: [String]) -> String? {
+        for v in verbs.sorted(by: { $0.count > $1.count }) {
+            if t == v { return "" }
+            if t.hasPrefix(v + " ") { return String(t.dropFirst(v.count + 1)).trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
+
+    private static func dropArticle(_ s: String) -> String {
+        for a in ["o ", "a ", "os ", "as ", "the ", "el ", "la ", "um ", "uma "] where s.hasPrefix(a) { return String(s.dropFirst(a.count)) }
+        return s
+    }
+
+    /// Your own words after the command word ("nota Comprar Pão" keeps the capitals).
+    private static func originalRest(_ input: String) -> String? {
+        input.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1).dropFirst().first.map(String.init)
+    }
+
+    /// Other ways people ask for the same app.
+    static let aliases: [String: String] = [
+        "configuracoes do sistema": "system settings", "ajustes do sistema": "system settings", "preferencias do sistema": "system settings", "ajustes do mac": "system settings",
+        "system preferences": "system settings", "configuracion del sistema": "system settings",
+        "loja": "app store", "terminal": "terminal", "camera": "photo booth", "navegador": "safari", "browser": "safari",
+        "agenda": "calendar", "calendario": "calendar", "lembretes": "reminders", "recordatorios": "reminders", "notas": "notes", "fotos": "photos",
+        "calculadora": "calculator", "mapas": "maps", "contatos": "contacts", "relogio": "clock", "monitor de atividade": "activity monitor",
+        "email": "mail", "e-mail": "mail", "mensagens": "messages", "zap": "whatsapp", "zapzap": "whatsapp",
+    ]
+
+    /// An open app, by the name you see: asked to quit, the normal way (it can ask to save first).
+    private static func closing(_ raw: String) -> NotchCommand? {
+        let name = dropArticle(fold(raw))
+        guard name.count >= 3 else { return nil }
+        let wanted = aliases[name] ?? name
+        let running = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
+        func names(_ a: NSRunningApplication) -> [String] {
+            [a.localizedName, a.bundleURL?.deletingPathExtension().lastPathComponent].compactMap { $0.map(fold) }
+        }
+        guard let app = running.first(where: { names($0).contains(wanted) })
+                ?? running.first(where: { names($0).contains { n in n.hasPrefix(wanted) || n.split(separator: " ").contains { $0.hasPrefix(wanted) } } }),
+              app.bundleIdentifier != ActivityFiles.appID else { return nil }
+        let title = app.localizedName ?? name
+        return NotchCommand(title: L("cmd.close", title), icon: "xmark.app") { app.terminate(); return nil }
+    }
+
+    /// Something to open by name: a shortcut tile, an app, a Shortcut, or a web address.
+    /// A name only matches by its start from three letters on: "s" + Enter must not open some app.
+    static func target(_ raw: String) -> NotchCommand? {
+        let name = dropArticle(fold(raw))
+        guard !name.isEmpty else { return nil }
+        let prefixOK = name.count >= 3
+        let launcher = Launcher.shared
+        if let item = launcher.items.first(where: { fold($0.title) == name }) ?? (prefixOK ? launcher.items.first(where: { fold($0.title).hasPrefix(name) }) : nil) {
+            let icon = item.kind == .site ? "globe" : item.kind == .shortcut ? "square.stack.3d.up.fill" : "app.fill"
+            return NotchCommand(title: L(item.kind == .shortcut ? "cmd.runShortcut" : "cmd.open", item.title), icon: icon) {
+                launcher.open(item); return nil
+            }
+        }
+        // Its name in your language or on disk; whole name first, then the start of any of its words
+        // ("chrome" finds Google Chrome), from three letters on.
+        let wanted = aliases[name] ?? name
+        func names(_ a: App) -> [String] { [fold(a.shown), fold(a.name)] }
+        func wordStarts(_ a: App) -> Bool {
+            names(a).contains { n in n.hasPrefix(wanted) || n.split(separator: " ").contains { $0.hasPrefix(wanted) } }
+        }
+        if let app = apps.first(where: { names($0).contains(wanted) }) ?? (prefixOK ? apps.first(where: wordStarts) : nil) {
+            return NotchCommand(title: L("cmd.open", app.shown), icon: "app.fill") {
+                NSWorkspace.shared.openApplication(at: app.url, configuration: .init()); return nil
+            }
+        }
+        if let sc = shortcuts.first(where: { fold($0) == name }) {
+            return NotchCommand(title: L("cmd.runShortcut", sc), icon: "square.stack.3d.up.fill") {
+                launcher.open(LaunchItem(kind: .shortcut, target: sc, title: sc)); return nil
+            }
+        }
+        if name.contains("."), !name.contains(" "), let url = Launcher.siteURL(name) {
+            return NotchCommand(title: L("cmd.open", url.host ?? name), icon: "globe") { NSWorkspace.shared.open(url); return nil }
+        }
+        return nil
+    }
+
+    /// What Enter does: what was understood, or, failing that, a web search for the words.
+    static func read(_ input: String) -> NotchCommand? {
+        if let c = understand(input) { return c }
+        let words = input.trimmingCharacters(in: .whitespaces)
+        guard words.count >= 2 else { return nil }
+        return NotchCommand(title: L("cmd.search", words), icon: "magnifyingglass") {
+            var c = URLComponents(string: "https://www.google.com/search")!
+            c.queryItems = [URLQueryItem(name: "q", value: words)]
+            if let u = c.url { NSWorkspace.shared.open(u) }
+            return nil
+        }
+    }
+
+    static func understand(_ supplied: String) -> NotchCommand? {
+        let input = NusyCommandIntent.prepared(supplied)
+        let t = fold(input)
+        guard !t.isEmpty else { return nil }
+        // Weather questions keep meaningful words such as “pode” before generic command cleanup.
+        if let everyday = NusyEverydayIntent.parse(supplied) ?? NusyEverydayIntent.parse(input) { return NusyEverydayActions.command(for: everyday) }
+        // "E amanhã?", "e em Dourados?", right after the weather.
+        // "E amanhã?", "e na sexta?", right after the agenda: whichever of the two was asked last.
+        let agendaLast = (NusyAgenda.readAt ?? .distantPast) > (NusyEverydayActions.askedAt ?? .distantPast)
+        if agendaLast, let more = NusyAgenda.following(input) { return more }
+        if let more = NusyEverydayActions.following(input) { return NusyEverydayActions.command(for: .weather(more)) }
+        // The person's own routines come first: only names they gave.
+        if let intent = NusyRoutineIntent.parse(input, names: NusyRoutines.shared.names) { return NusyRoutines.command(for: intent) }
+        // Several things in one sentence, each of them understood by itself.
+        let several = NusyMeaning.parts(input)
+        if !several.isEmpty, several.allSatisfy({ NusyRoutines.step($0) != nil }) { return NusyRoutines.command(doing: several) }
+        // Reminders and the calendar, kept on this Mac.
+        if let intent = NusyAgendaIntent.parse(input) { return NusyAgenda.command(for: intent) }
+        // Files, folders and the terminal: found on this Mac, no AI.
+        if let intent = NusyFileIntent.parse(input), NusyFiles.applies(intent), !(NusyAI.shared.cloud != nil && NusyAI.shared.availability == .available && intent.named.map(NusyMeaning.isVague) == true) { return NusyFiles.command(for: intent) }
+        // With a model that looks things up, the browser opens only when that's what was asked for.
+        let quiet = NusyAI.shared.searchesQuietly && !NusyAIPlan.asksToOpen(input)
+        if let intent = NusyCommandIntent.parse(input) {
+            // Not understood as it is: a model that knows how to ask may still make sense of it.
+            let smart = NusyAI.shared.cloud != nil && NusyAI.shared.availability == .available
+            if smart {
+                switch intent {
+                case .unsupported: return nil
+                // "Abre isso", "pesquisa aquilo": no name in it, only the conversation says what it is.
+                case .webSearch(let q), .spotifySearch(let q), .youtubeSearch(let q): if NusyMeaning.isVague(q) { return nil }
+                case .music(let m): if NusyMeaning.isVague(m.query) { return nil }
+                case .openApp(let n): if NusyMeaning.isVague(n) { return nil }
+                default: break
+                }
+            }
+            // "Abre o Safari e o Notion"
+            if case .openApp(let n) = intent, target(n) == nil {
+                let apps = NusyMeaning.names(n)
+                if !apps.isEmpty, apps.allSatisfy({ target($0) != nil }) { return NusyRoutines.command(doing: apps.map { "abre " + $0 }) }
+                // No such app here: it may be something else that was meant.
+                if smart { return nil }
+            }
+            if case .webSearch = intent, quiet {} else { return NusyCommandActions.command(for: intent) }
+        }
+        if MacHealth.isRequest(input) {
+            return NotchCommand(title: L("healthCommand"), icon: "stethoscope", answers: true) {
+                let report = MacHealth.report(MacHealth.capture())
+                return .init(icon: "stethoscope", title: report.title, detail: report.detail, ok: report.ok)
+            }
+        }
+        let launcher = Launcher.shared
+
+        // Questions: answered right away.
+        let questions: [(words: [String], title: String, icon: String, answer: () -> NotchState.Toast)] = [
+            (["que horas sao", "que hora e", "que horas", "horas", "hora", "what time is it", "time", "que hora es"], "cmd.time", "clock", {
+                let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
+                let d = DateFormatter(); d.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
+                return .init(icon: "clock", title: f.string(from: Date()), detail: d.string(from: Date()), ok: true)
+            }),
+            (["que musica e essa", "qual musica", "que musica e", "o que esta tocando", "que musica ta tocando", "qual e a musica",
+              "what's playing", "whats playing", "what song is this", "que cancion es", "que suena"], "cmd.song", "music.note", {
+                guard let np, np.hasMedia else { return .init(icon: "music.note", title: L("cmd.nothingPlaying"), detail: nil, ok: false) }
+                return .init(icon: "music.note", title: np.title, detail: np.artist.isEmpty ? nil : np.artist, ok: true)
+            }),
+            (["bateria", "quanto de bateria", "como esta a bateria", "battery", "how much battery", "cuanta bateria"], "cmd.battery", "battery.75", {
+                guard let b = Battery.level() else { return .init(icon: "powerplug", title: L("cmd.noBattery"), detail: nil, ok: true) }
+                return .init(icon: b.plugged ? "bolt.fill" : "battery.75", title: "\(b.percent)%",
+                             detail: L(b.plugged ? "batteryCharging" : "batteryUnplugged"), ok: b.percent > 15 || b.plugged)
+            }),
+            (["quanto falta", "quanto tempo falta", "tempo restante", "how much time left", "time left", "cuanto falta"], "cmd.timeLeft", "timer", {
+                guard let foco = FocoTimer.current, foco.session != nil else { return .init(icon: "timer", title: L("cmd.noTimer"), detail: nil, ok: false) }
+                return .init(icon: "timer", title: FocoTimer.clock(foco.remaining(at: Date())), detail: L("cmd.left"), ok: true)
+            }),
+            (["obrigado", "obrigada", "valeu", "thanks", "thank you", "gracias"], "cmd.thanks", "heart.fill", {
+                NusyBrain.shared.happy()
+                return .init(icon: "heart.fill", title: L("cmd.welcome"), detail: nil, ok: true)
+            }),
+        ]
+        for q in questions where q.words.contains(t) {
+            return NotchCommand(title: L(q.title), icon: q.icon, answers: true) { q.answer() }
+        }
+        // Louder, quieter, in steps of 10%.
+        let up = ["aumenta o volume", "aumentar o volume", "aumenta", "mais alto", "sobe o volume", "volume mais alto", "louder", "volume up", "sube el volumen"]
+        let down = ["abaixa o volume", "abaixar o volume", "abaixa", "mais baixo", "diminui o volume", "volume mais baixo", "quieter", "volume down", "baja el volumen"]
+        if up.contains(t) || down.contains(t) {
+            let step: Float = up.contains(t) ? 0.1 : -0.1
+            return NotchCommand(title: L(step > 0 ? "cmd.louder" : "cmd.quieter"), icon: step > 0 ? "speaker.wave.3.fill" : "speaker.wave.1.fill") {
+                guard let v = SystemVolume.get(), let now = SystemVolume.set(min(1, max(0, v + step))) else { return nil }
+                return .init(icon: SystemVolume.icon(now), title: L("cmd.volume", Int((now * 100).rounded())), detail: nil, ok: true)
+            }
+        }
+        // Timer
+        if let rest = split(t, ["timer", "temporizador", "cronometro", "alarme"]) {
+            if ["off", "stop", "para", "parar", "cancela", "cancelar", "cancel"].contains(rest) {
+                return NotchCommand(title: L("timerCancel"), icon: "timer") { FocoTimer.current?.stopOwn(); return nil }
+            }
+            guard let secs = duration(rest.isEmpty ? "25" : rest), secs <= 24 * 3600 else { return nil }
+            return NotchCommand(title: L("cmd.timer", FocoTimer.spoken(secs)), icon: "timer") {
+                FocoTimer.current?.startOwn(seconds: secs); return nil
+            }
+        }
+        // Keep awake
+        if let rest = split(t, ["manter acordado", "mantem acordado", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
+            let cleaned = rest.replacingOccurrences(of: "por ", with: "").replacingOccurrences(of: "for ", with: "")
+            let secs = cleaned.isEmpty ? nil : duration(cleaned)
+            return NotchCommand(title: L("cmd.awake", secs.map(FocoTimer.spoken) ?? L("untilOff")), icon: "cup.and.heat.waves.fill") {
+                launcher.keepAwake(for: secs); return nil
+            }
+        }
+        if ["dormir", "pode dormir", "sleep", "para de manter acordado", "parar de manter acordado"].contains(t) {
+            return NotchCommand(title: L("keepAwakeStop"), icon: "moon.zzz.fill") { launcher.stopAwake(); return nil }
+        }
+        // Music
+        let music: [(words: [String], title: String, icon: String, act: (NowPlaying) -> Void)] = [
+            (["proxima", "proxima musica", "pula", "pula a musica", "pula essa", "pula essa musica", "passa a musica", "passa para a proxima", "toca a proxima", "next song", "pular", "next", "skip", "siguiente"], "cmd.next", "forward.fill", { $0.next() }),
+            (["anterior", "musica anterior", "volta a musica", "toca a anterior", "volta", "voltar", "previous", "back", "atras"], "cmd.previous", "backward.fill", { $0.previous() }),
+            (["pausa", "pausar", "pause", "pausa a musica", "pausar a musica", "pausa o spotify", "pause the music", "para a musica", "stop music"], "cmd.pause", "pause.fill", { if $0.isPlaying { $0.playPause() } }),
+            (["toca", "tocar", "play", "continua", "continuar", "resume", "reproducir"], "cmd.play", "play.fill", { if !$0.isPlaying { $0.playPause() } }),
+        ]
+        let modes: [(words: [String], title: String, icon: String, act: (NowPlaying) -> Void)] = [
+            (["aleatorio", "modo aleatorio", "ativa o aleatorio", "ativa o modo aleatorio", "liga o aleatorio", "embaralha", "embaralhar", "shuffle", "shuffle on", "aleatorio on"], "shuffleOn", "shuffle", { $0.setShuffle(true) }),
+            (["desativa o aleatorio", "desativa o modo aleatorio", "desliga o aleatorio", "tira do aleatorio", "shuffle off"], "shuffleOff", "shuffle", { $0.setShuffle(false) }),
+            (["repete", "repetir", "repete a musica", "repetir a musica", "modo repetir", "ativa o repetir", "repeat", "repeat on", "repite"], "repeatOn", "repeat", { $0.setRepeat(.one) }),
+            (["para de repetir", "parar de repetir", "desativa o repetir", "desliga o repetir", "nao repete", "repeat off"], "repeatOff", "repeat", { $0.setRepeat(.off) }),
+            (["curte", "curtir", "curte a musica", "curte essa musica", "curtir musica", "curtir essa musica", "gostei dessa musica", "salva essa musica", "like", "like this song", "me gusta"], "likeSong", "heart.fill", { $0.setLiked(true) }),
+            (["descurte", "descurtir", "descurte essa musica", "descurtir essa musica", "unlike", "unlike this song"], "unlikeSong", "heart.slash", { $0.setLiked(false) }),
+        ]
+        for m in music + modes where m.words.contains(t) {
+            return NotchCommand(title: L(m.title), icon: m.icon) { if let np { m.act(np) }; return nil }
+        }
+        if let rest = split(t, ["volume", "vol", "volumen"]), let n = Int(rest.filter(\.isNumber)), (0...100).contains(n) {
+            return NotchCommand(title: L("cmd.volume", n), icon: SystemVolume.icon(Float(n) / 100)) {
+                _ = SystemVolume.set(Float(n) / 100); return nil
+            }
+        }
+        // "Para", "cancela", "deixa pra lá": what's playing, or the answer and whatever it was waiting for.
+        if ["para", "pare", "parar", "chega", "cancela", "cancelar", "deixa pra la", "deixa para la", "esquece", "stop", "cancel", "never mind", "nevermind", "olvidalo"].contains(t) {
+            return NotchCommand(title: L("cmd.stopAll"), icon: "stop.fill") {
+                NusyFiles.forgetPending()
+                NusyRoutines.shared.stop()
+                if let np, np.isPlaying, ["para", "pare", "parar", "stop", "chega"].contains(t) { np.playPause() }
+                return nil
+            }
+        }
+        // A note keeps your own words, not the folded ones.
+        if let rest = split(t, ["nota", "anota", "anotar", "note", "apunta"]), !rest.isEmpty {
+            let text = (originalRest(input) ?? rest).replacingOccurrences(of: #"^a[ií]\s*[:,]?\s+"#, with: "", options: [.regularExpression, .caseInsensitive])
+            return NotchCommand(title: L("cmd.note", text), icon: "pencil") {
+                let m = QuickNote.shared.model
+                m.text = m.text.isEmpty ? text : m.text + "\n" + text
+                return .init(icon: "pencil", title: L("cmd.noted"), detail: text, ok: true)
+            }
+        }
+        if ["bloquear", "bloqueia", "bloquear tela", "bloqueia a tela", "bloquear a tela", "trava a tela", "travar a tela", "bloqueia o mac", "lock the screen", "lock", "lock screen", "bloquea"].contains(t) {
+            return NotchCommand(title: L("lockScreen"), icon: "lock.fill") { Launcher.lockScreen(); return nil }
+        }
+        if let rest = split(t, ["pesquisa", "pesquisar", "procura", "procurar", "google", "search", "busca", "buscar"]), !rest.isEmpty, !quiet {
+            let q = originalRest(input) ?? rest
+            return NotchCommand(title: L("cmd.search", q), icon: "magnifyingglass") {
+                var c = URLComponents(string: "https://www.google.com/search")!
+                c.queryItems = [URLQueryItem(name: "q", value: q)]
+                if let u = c.url { NSWorkspace.shared.open(u) }
+                return nil
+            }
+        }
+        let links: [(words: [String], title: String, icon: String, url: String)] = [
+            (["plano", "plan", "ver o plano"], "seePlan", "list.bullet", "notchuser://plan"),
+            (["ajustes", "configuracoes", "settings", "preferencias", "preferences"], "settings", "gearshape", "notchuser://settings"),
+            (["letra", "letras", "lyrics"], "addonLyrics", "quote.bubble", "notchuser://lyrics"),
+        ]
+        for l in links where l.words.contains(t) {
+            return NotchCommand(title: L(l.title), icon: l.icon) {
+                if let u = URL(string: l.url) { NSWorkspace.shared.open(u) }; return nil
+            }
+        }
+        if let rest = split(t, ["atalho", "shortcut", "roda", "rodar", "run", "executa", "atajo"]),
+           let sc = shortcuts.first(where: { fold($0) == rest }) ?? (rest.count >= 3 ? shortcuts.first(where: { fold($0).hasPrefix(rest) }) : nil) {
+            return NotchCommand(title: L("cmd.runShortcut", sc), icon: "square.stack.3d.up.fill") {
+                launcher.open(LaunchItem(kind: .shortcut, target: sc, title: sc)); return nil
+            }
+        }
+        if let rest = split(t, ["abre", "abrir", "abra", "open", "abri", "inicia", "launch"]) { return target(rest) }
+        if let rest = split(t, ["fecha", "fechar", "feche", "close", "quit", "cierra", "cerrar", "sai do", "sair do", "sai da", "sair da"]) {
+            return closing(rest)
+        }
+        // Just a length of time: a timer. Just a name: open it.
+        if t.first?.isNumber == true, let secs = duration(t), secs <= 24 * 3600 {
+            return NotchCommand(title: L("cmd.timer", FocoTimer.spoken(secs)), icon: "timer") {
+                FocoTimer.current?.startOwn(seconds: secs); return nil
+            }
+        }
+        return target(t)
+    }
+}
+
+/// Speaking to the command bar: Apple's speech recognition, on the Mac itself when the language
+/// allows. Listens only while the bar shows it's listening, and stops after a short silence.
+final class VoiceInput {
+    static let shared = VoiceInput()
+    private var engine: AVAudioEngine { NusyAudioCapture.shared.engine }
+    private var request: SFSpeechAudioBufferRecognitionRequest?
+    private var task: SFSpeechRecognitionTask?
+    private var quiet: DispatchWorkItem?
+    private var limit: DispatchWorkItem?
+    private var sessionID = UUID()
+    private var lastText = ""
+    private var authorizing = false
+    private var tapped = false
+    private(set) var listening = false
+    /// The words so far, and whether they're final.
+    var onText: ((String, Bool) -> Void)?
+    var onListening: ((Bool) -> Void)?
+    /// Why it couldn't listen (no permission, no recognizer for the language).
+    var onProblem: ((String) -> Void)?
+
+    private var interruptions: [NSObjectProtocol] = []
+    private init() {
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            interruptions.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.cancel() })
+        }
+        interruptions.append(NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: NusyAudioCapture.shared.engine, queue: .main) { [weak self] _ in
+            if self?.listening == true { self?.cancel() }
+        })
+    }
+
+    private var locale: Locale {
+        switch Settings.shared.resolved {
+        case "pt": return Locale(identifier: "pt-BR")
+        case "es": return Locale(identifier: "es-ES")
+        default: return Locale(identifier: "en-US")
+        }
+    }
+
+    func toggle() { listening ? finish() : start() }
+
+    private let log = Logger(subsystem: "io.github.notchuser", category: "voice")
+
+    func start() {
+        guard !listening, !authorizing, !NusyTrainer.shared.active, !NusyVoiceLearning.shared.active else { return }
+        sessionID = UUID()
+        lastText = ""
+        quiet?.cancel(); limit?.cancel()
+        task?.cancel(); request?.endAudio()
+        let id = sessionID
+        authorizing = true
+        log.notice("bar: asking to listen")
+        SFSpeechRecognizer.requestAuthorization { status in
+            DispatchQueue.main.async {
+                guard id == self.sessionID else { return }
+                self.log.notice("bar: speech permission \(status.rawValue, privacy: .public)")
+                guard status == .authorized else { self.fail(L("voiceNoSpeech")); return }
+                AVCaptureDevice.requestAccess(for: .audio) { ok in
+                    DispatchQueue.main.async {
+                        guard id == self.sessionID else { return }
+                        self.authorizing = false
+                        self.log.notice("bar: microphone permission \(ok, privacy: .public)")
+                        guard ok else { self.fail(L("voiceNoMic")); return }
+                        guard !NusyTrainer.shared.active, !NusyVoiceLearning.shared.active else { self.cleanUp(); return }
+                        // One listener at a time: "Nusy" waits while the bar listens.
+                        NusyWake.shared.pause(true)
+                        self.begin()
+                    }
+                }
+            }
+        }
+    }
+
+    private func begin() {
+        guard !listening, let recognizer = SFSpeechRecognizer(locale: locale), recognizer.isAvailable else {
+            log.notice("bar: no recognizer for \(self.locale.identifier, privacy: .public)")
+            fail(L("voiceUnavailable")); return
+        }
+        let req = SFSpeechAudioBufferRecognitionRequest()
+        req.shouldReportPartialResults = true
+        // On the Mac when the language allows it: then what you say never leaves it.
+        if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
+        req.taskHint = .search
+        guard recognizer.supportsOnDeviceRecognition else { fail(L("wakeNoDevice")); return }
+        let id = sessionID
+        var meter = VoiceMeter()   // only touched by the capture's own queue
+        do {
+            try NusyAudioCapture.shared.subscribe("command", priority: 10) { buffer, samples, _ in
+                req.append(buffer)
+                // Nusy moves with the voice, as when it's called by name.
+                guard let level = meter.feed(samples, at: ProcessInfo.processInfo.systemUptime) else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, id == self.sessionID, self.listening else { return }
+                    NusyBrain.shared.voice(level)
+                }
+            }
+            tapped = true
+        } catch { fail(L("voiceNoMic")); return }
+        log.notice("bar: listening (\(self.locale.identifier, privacy: .public), on device: \(recognizer.supportsOnDeviceRecognition, privacy: .public))")
+        req.contextualStrings = ["Nusy", "Nuzi"]
+        request = req
+        listening = true
+        NusyBrain.shared.express(.listening)
+        onListening?(true)
+        task = recognizer.recognitionTask(with: req) { [weak self] result, error in
+            DispatchQueue.main.async { self?.receive(result, error, session: id) }
+        }
+        // Never listens for long.
+        let l = DispatchWorkItem { [weak self] in self?.finish() }
+        limit = l
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: l)
+    }
+
+    /// How loud the voice is over the room, ten times a second. Keeps only that number, never the sound.
+    struct VoiceMeter {
+        private var floor: Float = 0.01, peak: Float = 0, last = -1.0
+        mutating func feed(_ samples: [Float], at now: Double) -> Double? {
+            for i in stride(from: 0, to: samples.count, by: 4) { peak = max(peak, abs(samples[i])) }
+            guard now - last >= 0.1 else { return nil }
+            last = now
+            let p = peak
+            peak = 0
+            let voice = p > max(0.02, floor * 2.5)
+            // The room is learned while nobody talks (and forgotten slowly if it only got louder).
+            floor += (min(p, 0.2) - floor) * (voice ? 0.002 : 0.05)
+            return voice ? Double(min(1, sqrt(p) * 1.6)) : 0
+        }
+    }
+
+    private func receive(_ result: SFSpeechRecognitionResult?, _ error: Error?, session id: UUID) {
+        guard id == sessionID, listening || result?.isFinal == true else { return }
+        if let result {
+            let text = result.bestTranscription.formattedString
+            if error == nil && !result.isFinal && text == lastText && quiet != nil { return }
+            lastText = text
+            onText?(text, result.isFinal)
+            if result.isFinal { cleanUp(); return }
+            // A short pause ends it.
+            quiet?.cancel()
+            let endpointLimit = Date().addingTimeInterval(1.2)
+            let q = DispatchWorkItem { [weak self] in self?.finishAfterPause(session: id, limit: endpointLimit) }
+            quiet = q
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: q)
+        }
+        if let error {
+            log.notice("bar: recognition ended: \(error.localizedDescription, privacy: .public)")
+            cleanUp()
+        }
+    }
+
+    private func finishAfterPause(session id: UUID, limit: Date) {
+        guard id == sessionID, listening else { return }
+        if NusyAudioCapture.shared.voiceIsRecent && Date() < limit {
+            let q = DispatchWorkItem { [weak self] in self?.finishAfterPause(session: id, limit: limit) }
+            quiet = q
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: q)
+        } else { finish() }
+    }
+
+    /// Stops listening; the last words arrive as final.
+    func finish() {
+        guard listening else { return }
+        stopEngine()
+        request?.endAudio()
+        NusyBrain.shared.express(.thinking)
+        listening = false
+        onListening?(false)
+        // If the recognizer has nothing more to say, don't wait on it.
+        let id = sessionID
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, id == self.sessionID else { return }
+            let text = self.lastText
+            let deliver = self.onText
+            self.cleanUp()
+            if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { deliver?(text, true) }
+        }
+    }
+
+    /// Throws away what was heard (the bar was closed).
+    func cancel() { cleanUp() }
+
+    private func stopEngine() {
+        NusyAudioCapture.shared.unsubscribe("command")
+        tapped = false
+    }
+
+    private func fail(_ message: String) {
+        cleanUp()
+        NusyBrain.shared.express(.confused)
+        onProblem?(message)
+    }
+
+    private func cleanUp() {
+        sessionID = UUID()
+        lastText = ""
+        authorizing = false
+        NusyBrain.shared.endListening()
+        quiet?.cancel(); quiet = nil
+        limit?.cancel(); limit = nil
+        stopEngine()
+        task?.cancel(); task = nil
+        request?.endAudio(); request = nil
+        if listening { listening = false; onListening?(false) }
+        NusyWake.shared.pause(false)
+    }
+}
+
+/// A panel that takes typing without bringing the whole app forward, like Spotlight.
+final class KeyPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+/// The bar that drops from the notch on ⌃⌥K: type, see what it'll do, Enter.
+final class CommandBar: NSObject, NSWindowDelegate {
+    static let shared = CommandBar()
+    private var panel: KeyPanel?
+    final class Model: ObservableObject {
+        @Published var text = ""
+        @Published var listening = false
+        @Published var problem: String?
+        /// Counts what wasn't understood: the field shakes.
+        @Published var refused: CGFloat = 0
+        /// It grows out of this point when the loose mascot opens it.
+        @Published var originX: CGFloat = 0.5
+        @Published var originY: CGFloat = 0
+        @Published var grown = true
+        var command: NotchCommand? { CommandReader.understand(text) ?? NusyAI.shared.fallbackCommand(for: text) ?? CommandReader.read(text) }
+    }
+    let model = Model()
+
+    override init() {
+        super.init()
+        let voice = VoiceInput.shared
+        voice.onListening = { [weak self] on in self?.model.listening = on }
+        voice.onProblem = { [weak self] why in self?.model.problem = why }
+        voice.onText = { [weak self] text, final in
+            guard let self, self.isOpen else { return }
+            self.model.text = text
+            // Said clearly enough to know what to do: done, no Enter needed. A search waits for Enter.
+            if final, !text.isEmpty, CommandReader.understand(text) != nil || NusyAI.shared.fallbackCommand(for: text) != nil {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isOpen, self.model.text == text else { return }
+                    self.submit()
+                }
+            }
+        }
+    }
+
+    /// The microphone in the bar, or ⌃⌥K while the bar is open.
+    func listen() {
+        model.problem = nil
+        VoiceInput.shared.toggle()
+    }
+    /// Says how it went, in the notch.
+    var onResult: ((NotchState.Toast) -> Void)?
+    private static let size = NSSize(width: 470, height: 52)
+
+    var isOpen: Bool { panel?.isVisible == true }
+
+    /// ⌃⌥K: opens the bar; pressed again while it's open, it listens.
+    func toggle() { isOpen ? listen() : show() }
+
+    /// `mascot`: the loose Nusy it comes out of; without one, under the notch.
+    func show(from mascot: CGRect? = nil) {
+        NusySimpleWake.shared.stopFollowing()
+        NusyAI.shared.cancel(hideResponse: true)
+        CommandReader.refresh()
+        model.text = ""
+        model.problem = nil
+        if panel == nil {
+            let p = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+            p.isOpaque = false
+            p.backgroundColor = .clear
+            p.hasShadow = true
+            p.level = .statusBar
+            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            p.isReleasedWhenClosed = false
+            p.delegate = self
+            p.contentViewController = NSHostingController(rootView: CommandBarView(
+                model: model, submit: { [weak self] in self?.submit() }, cancel: { [weak self] in self?.close() },
+                listen: { [weak self] in self?.listen() }))
+            panel = p
+        }
+        guard let p = panel, let s = NusyBubble.preferredScreen else { return }
+        // Just under the notch, as if it came out of it.
+        let top = s.frame.maxY - (s.hasNotch ? s.safeAreaInsets.top : 24) - 8
+        var frame = NSRect(x: s.frame.midX - Self.size.width / 2, y: top - Self.size.height, width: Self.size.width, height: Self.size.height)
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        model.grown = true
+        if let mascot, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: mascot.midX, y: mascot.midY)) }) {
+            let place = NusyCommandLayout.place(Self.size, mascot: mascot, visible: screen.visibleFrame)
+            frame = place.frame
+            model.originX = place.anchorX; model.originY = place.above ? 1 : 0
+            model.grown = still
+            if !still {
+                p.hasShadow = false
+                DispatchQueue.main.async { [weak self] in
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { self?.model.grown = true }
+                }
+                // The shadow follows the final shape.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { p.hasShadow = true; p.invalidateShadow() }
+            }
+        }
+        p.setFrame(frame, display: false)
+        p.alphaValue = 0
+        p.makeKeyAndOrderFront(nil)
+        // Typing right after ⌃⌥K must land in the field: focus it now, not when SwiftUI gets to it.
+        p.contentView?.layoutSubtreeIfNeeded()
+        if let field = Self.textField(in: p.contentView) { p.makeFirstResponder(field) }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.16; p.animator().alphaValue = 1 }
+        NusySounds.play(.call)
+    }
+
+    private static func textField(in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let f = view as? NSTextField, f.isEditable { return f }
+        for sub in view.subviews { if let f = textField(in: sub) { return f } }
+        return nil
+    }
+
+    func close() {
+        VoiceInput.shared.cancel()
+        guard let p = panel, p.isVisible else { return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; p.animator().alphaValue = 0 }, completionHandler: { p.orderOut(nil) })
+    }
+
+    private func submit() {
+        if VoiceInput.shared.listening { VoiceInput.shared.finish() }
+        guard let c = model.command else {
+            NusySounds.play(.clarify)
+            if !model.text.trimmingCharacters(in: .whitespaces).isEmpty {
+                if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { model.refused += 1 }
+                else { withAnimation(.linear(duration: 0.3)) { model.refused += 1 } }
+            }
+            return
+        }
+        let input = model.text
+        if CommandReader.understand(input) != nil { NusyAI.shared.cancel(); NusyAI.shared.rememberDirect(input) }
+        close()
+        perform(c)
+    }
+
+    /// Does it and says how it went: from the bar, or from a button under an answer.
+    func perform(_ c: NotchCommand) {
+        NusyBrain.shared.express(.thinking)
+        let toast = c.run() ?? .init(icon: c.icon, title: c.title, detail: nil, ok: true)
+        if c.answers {
+            let answer = toast.detail.map { toast.title + "\n" + $0 } ?? toast.title
+            if c.completionIsDeferred && toast.ok {
+                    NusyBubble.shared.show(answer, expression: .thinking)
+                } else {
+                    NusyBubble.shared.done(answer, linger: NusyBubble.reading(answer), expression: toast.ok ? .answering : .confused)
+                }
+        } else {
+            NusyBrain.shared.express(toast.ok ? .happy : .confused)
+            NusySounds.play(toast.ok ? .complete : .clarify)
+            onResult?(toast)
+        }
+    }
+
+    // Clicking anywhere else puts it away.
+    func windowDidResignKey(_ notification: Notification) { close() }
+}
+
+/// Only the field: write (or speak) and Enter.
+struct CommandBarView: View {
+    @ObservedObject var model: CommandBar.Model
+    var submit: () -> Void
+    var cancel: () -> Void
+    var listen: () -> Void
+    @FocusState private var focused: Bool
+    private var empty: Bool { model.text.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            // The app's warm light when there's something to send or it's listening.
+            Image(systemName: "sparkle").font(.system(size: 15, weight: .semibold))
+                .foregroundColor(empty && !model.listening ? .white.opacity(0.6) : SettingsInk.accent)
+                .animation(.easeOut(duration: 0.18), value: empty)
+            TextField("", text: $model.text, prompt: Text(model.listening ? L("voiceListening") : model.problem ?? L("cmd.placeholder")).foregroundColor(.white.opacity(0.45)))
+                .textFieldStyle(.plain)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundColor(.white)
+                .focused($focused)
+                .onSubmit(submit)
+                .accessibilityLabel(L("cmd.placeholder"))
+            // Speak while it's empty (⌃⌥K again does the same); send once something is written.
+            Button(action: empty || model.listening ? listen : submit) {
+                Image(systemName: model.listening ? "waveform" : empty ? "mic.fill" : "arrow.up")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(empty && !model.listening ? .white.opacity(0.75) : .black)
+                    .symbolEffect(.variableColor.iterative, isActive: model.listening)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(empty && !model.listening ? Color.white.opacity(0.1) : SettingsInk.accent))
+                    .animation(.easeOut(duration: 0.18), value: empty)
+            }
+            .buttonStyle(.plain)
+            .help(empty || model.listening ? L("voiceHelp") : L("cmd.send"))
+            .accessibilityLabel(empty || model.listening ? L("voiceHelp") : L("cmd.send"))
+        }
+        .padding(.leading, 18).padding(.trailing, 10)
+        .frame(width: 470, height: 52)
+        .background(Capsule().fill(LinearGradient(colors: [Color.black.opacity(0.94), NotchInk.ember.opacity(0.96)], startPoint: .top, endPoint: .bottom)))
+        // Listening: the edge glows in the warm light, as the notch does.
+        .overlay(Capsule().strokeBorder(model.listening ? SettingsInk.accent.opacity(0.7) : Color.white.opacity(0.12), lineWidth: model.listening ? 1.2 : 0.8))
+        .shadow(color: SettingsInk.accent.opacity(model.listening ? 0.35 : 0), radius: 14)
+        .animation(.easeInOut(duration: 0.25), value: model.listening)
+        .clipShape(Capsule())
+        .modifier(CommandShake(count: model.refused))
+        .scaleEffect(model.grown ? 1 : 0.16, anchor: UnitPoint(x: model.originX, y: model.originY))
+        .opacity(model.grown ? 1 : 0)
+        .environment(\.colorScheme, .dark)
+        .onExitCommand(perform: cancel)
+        .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+}
+
+/// Not understood: a short shake, the words stay to be fixed.
+struct CommandShake: GeometryEffect {
+    var count: CGFloat
+    var animatableData: CGFloat { get { count } set { count = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: 6 * sin(count * .pi * 4), y: 0))
     }
 }
 
@@ -9098,8 +12363,9 @@ struct QuickNoteView: View {
             TextEditor(text: $model.text)
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
-                .padding(6)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.06)))
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(SettingsInk.card))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(SettingsInk.line, lineWidth: 1))
                 .overlay(alignment: .topLeading) {
                     if model.text.isEmpty {
                         Text(L("quickNoteHint")).font(.system(size: 13)).foregroundColor(.secondary.opacity(0.7))
@@ -9116,11 +12382,16 @@ struct QuickNoteView: View {
                 }
                 .disabled(model.text.isEmpty)
                 Button(L("toNotes")) { QuickNote.sendToNotes(model.text) }.disabled(model.text.isEmpty)
+                    .buttonStyle(SettingsPillStyle(primary: true))
             }
             .controlSize(.small)
+            .buttonStyle(SettingsPillStyle())
         }
         .padding(.horizontal, 12).padding(.bottom, 12).padding(.top, 4)
-        .background(VisualEffect(material: .hudWindow).ignoresSafeArea())
+        // Black like the notch it opens from, with the app's own buttons.
+        .background(LinearGradient(colors: [.black, NotchInk.ember], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .tint(SettingsInk.accent)
+        .environment(\.colorScheme, .dark)
         .onExitCommand(perform: close)
     }
 }
@@ -9142,13 +12413,28 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let perms = Permissions()
     var lid: LidSensor?
 
-    func show(welcome: Bool, pane: SettingsModel.Pane = .general) {
-        SettingsModel.startPane = pane
+    private var showingWelcome = false
+    private let d = UserDefaults.standard
+
+    /// Already open: it comes forward as it was left. Opened again: on the section used last.
+    func show(welcome: Bool, pane: SettingsModel.Pane? = nil, nusyTab: NusySettingsTab? = nil) {
+        if let pane { SettingsModel.shared.pane = pane }
+        if let nusyTab { SettingsModel.shared.nusyTab = nusyTab }
+        if let w = window, w.isVisible || w.isMiniaturized, welcome == showingWelcome {
+            if w.isMiniaturized { w.deminiaturize(nil) }
+            return front(w)
+        }
+        showingWelcome = welcome
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
-                             styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+            w.title = L("settings")
+            // An empty toolbar only sets the three window buttons in from the corner.
+            w.toolbar = NSToolbar(identifier: "settings")
+            w.toolbarStyle = .unified
+            w.titlebarSeparatorStyle = .none
             w.isMovableByWindowBackground = true
             w.isOpaque = false
             w.backgroundColor = .clear
@@ -9159,19 +12445,58 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
         guard let w = window else { return }
         if welcome {
+            w.styleMask.remove(.resizable)
+            w.minSize = NSSize(width: 500, height: 610)
             let model = OnboardingModel()
             let view = OnboardingView(model: model, perms: perms) { [weak self] in self?.finishOnboarding(model) }
             w.contentViewController = NSHostingController(rootView: view)
             w.setContentSize(NSSize(width: 500, height: 610))
         } else {
-            let controller = NSHostingController(rootView: SettingsView(perms: perms, lid: lid))
-            w.contentViewController = controller
-            w.setContentSize(NSSize(width: 780, height: 500))
+            w.styleMask.insert(.resizable)
+            w.contentViewController = NSHostingController(rootView: SettingsView(perms: perms, lid: lid))
+            w.minSize = NSSize(width: 780, height: 560)
+            w.setContentSize(NSSize(width: 940, height: 680))
         }
         w.center()
         perms.start()
+        // While a window is open it's an app like any other, in the Dock and ⌘Tab: a permission prompt gives the
+        // keyboard back to it, instead of to whatever was open before.
+        NSApp.setActivationPolicy(.regular)
+        front(w)
+    }
+    private func front(_ w: NSWindow) {
         NSApp.activate(ignoringOtherApps: true)
         w.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: Coming back after macOS asked something
+
+    private var away: Date?
+    /// macOS is about to ask, or its own Settings to open. It may even close the app to apply the answer: remembered for then too.
+    func expectReturn() {
+        guard window?.isVisible == true, !showingWelcome else { return }
+        away = Date()
+        d.set(Date().timeIntervalSince1970, forKey: "settingsAway")
+    }
+    /// Answered: in front again, on the same section. Only after an answer that was asked for from here.
+    func comeBack() {
+        guard let since = away, Date().timeIntervalSince(since) < 600, let w = window, w.isVisible else { return }
+        forgetReturn()
+        front(w)
+        w.orderFrontRegardless()
+        // The prompt is still closing: whoever it gives the keyboard to, this stays in front.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak w] in
+            guard let self, let w, w.isVisible, !NSApp.isActive || !w.isKeyWindow else { return }
+            self.front(w)
+            w.orderFrontRegardless()
+        }
+    }
+    private func forgetReturn() { away = nil; d.removeObject(forKey: "settingsAway") }
+    /// At launch: macOS closed the app to apply a permission (Screen Recording does), with Settings open.
+    func reopenAfterPermission() {
+        let since = d.double(forKey: "settingsAway")
+        forgetReturn()
+        if since > 0, Date().timeIntervalSince1970 - since < 600 { show(welcome: false, pane: .permissions) }
     }
 
     private func finishOnboarding(_ model: OnboardingModel) {
@@ -9186,14 +12511,28 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
 
     func windowWillClose(_ notification: Notification) {
+        NusyHearing.shared.diagnosticsVisible = false
+        NusyHearing.shared.endTest()
+        if NusyTrainer.shared.active { NusyTrainer.shared.cancel() }
+        if NusyVoiceLearning.shared.active { NusyVoiceLearning.shared.cancel() }
         perms.stop()
+        forgetReturn()
         Settings.shared.onboarded = true
+        // Back to living only in the notch.
+        DispatchQueue.main.async { [weak self] in
+            guard let w = self?.window, !w.isVisible else { return }
+            NSApp.setActivationPolicy(.accessory)
+            // Nothing of it goes on behind: the timers, the background and Nusy's portrait end here.
+            w.contentViewController = nil
+        }
     }
 }
 
 // MARK: - Window
 
 final class NotchPanel: NSPanel {
+    /// Hiding the app (from the Dock, while Settings is open) never hides the notch.
+    override var canHide: Bool { get { false } set {} }
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
 }
@@ -9224,8 +12563,11 @@ final class NotchController {
     let displayID: CGDirectDisplayID
     var peekUntil = Date.distantPast
     var keyOpenUntil = Date.distantPast
+    private var nusyNear = false
     /// Closed on purpose (the quick note opened from it): it stays shut until the mouse goes away and comes back.
     private var heldShut = false
+    private var hadReply = false
+    private var nusyAt = Date.distantPast
     func closeUntilMouseLeaves() {
         heldShut = true
         peekUntil = .distantPast
@@ -9260,6 +12602,12 @@ final class NotchController {
         let host = HostingView(rootView: NotchView(np: np, ui: ui, shelf: shelf, foco: foco, camera: camera,
                                                    activities: activities, mic: mic))
         host.menuProvider = { [weak self] in self.map { NotchMenu.build(for: $0, shelf: shelf) } }
+        ui.onMenu = { [weak self] in
+            guard let self else { return }
+            let mouse = NSEvent.mouseLocation
+            // Under the button, as any menu of a button.
+            NotchMenu.build(for: self, shelf: shelf).popUp(positioning: nil, at: NSPoint(x: mouse.x - 12, y: mouse.y - 16), in: nil)
+        }
         // The panel has a fixed frame; without this every redraw also recomputes window constraints.
         host.sizingOptions = []
         panel.contentView = host
@@ -9284,6 +12632,7 @@ final class NotchController {
             ui.notchW = 130
             ui.notchH = bar > 0 ? bar : 28
         }
+        ui.replyAvailableWidth = min(560, s.visibleFrame.width)
         // Room for the largest open notch (size setting) and its shadow.
         let w = NotchState.maxExpandedWidth * NotchState.maxScale, h = (ui.maxExpandedHeight + 40) * NotchState.maxScale
         panel.setFrame(NSRect(x: s.frame.midX - w / 2, y: s.frame.maxY - h, width: w, height: h), display: true)
@@ -9316,6 +12665,7 @@ final class NotchController {
 
     /// Two fingers on the notch: up and down for the volume, sideways for the previous or next song.
     func scroll(_ e: NSEvent) -> Bool {
+        guard ui.nusyReply == nil else { return false }
         guard Settings.shared.gesturesEnabled else { return false }
         if e.phase.contains(.began) || e.phase.contains(.mayBegin) {
             swipe = 0
@@ -9407,12 +12757,17 @@ final class NotchController {
 
         let extended = NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         var sz = ui.size(extended: extended)
-        if ui.expanded { sz = CGSize(width: sz.width * scale, height: sz.height * scale) }
+        if ui.expanded && ui.nusyReply == nil { sz = CGSize(width: sz.width * scale, height: sz.height * scale) }
         let rect = NSRect(x: s.frame.midX - sz.width / 2, y: s.frame.maxY - sz.height, width: sz.width, height: sz.height)
             .insetBy(dx: -2, dy: -2)
         lastRect = rect
+        let replyScreen = NusyBubble.recentPreferredScreen
+        if replyScreen?.displayID == displayID {
+            if !ui.expanded { NusyBrain.shared.notchFrame = rect }
+            NusyBubble.shared.updateAnchor(state: ui, window: panel, screen: s)
+        }
         let mouse = NSEvent.mouseLocation
-        // Open, it keeps a little slack below and beside it: reaching for the dots on its bottom edge
+        // Open, it keeps a little slack below and beside it: reaching for the tabs on its bottom edge
         // (or overshooting a button) isn't leaving.
         let inside = ui.expanded
             ? NSRect(x: rect.minX - 8, y: rect.minY - 16, width: rect.width + 16, height: rect.height + 16).contains(mouse)
@@ -9425,6 +12780,17 @@ final class NotchController {
             near = (max(0, 1 - hypot(dx, dy) / 110) * 8).rounded() / 8
         }
         if ui.proximity != near { ui.proximity = near }
+        // Cursor-following near the notch; rest itself follows input across the whole Mac.
+        if Settings.shared.nusyInNotch {
+            let dx = max(rect.minX - mouse.x, 0, mouse.x - rect.maxX), dy = max(rect.minY - mouse.y, 0)
+            let close = !ui.expanded && hypot(dx, dy) < 160
+            if close {
+                NusyBrain.shared.cursor(CGPoint(x: (mouse.x * 2).rounded() / 2, y: (mouse.y * 2).rounded() / 2))
+            } else if nusyNear {
+                NusyBrain.shared.cursor(nil)
+            }
+            nusyNear = close
+        }
         // While carrying something, a big area below the notch already opens it, so it can be
         // dropped well before the top edge (which would trigger Mission Control).
         let dragZone = NSRect(x: s.frame.midX - 320, y: s.frame.maxY - 220, width: 640, height: 220)
@@ -9435,12 +12801,21 @@ final class NotchController {
         // and a brief exit doesn't snap it shut.
         if inside { hoverSince = hoverSince ?? now; leftSince = nil }
         else { leftSince = leftSince ?? now; hoverSince = nil }
+        // On Nusy (a click on it opens the command bar) the notch stays shut, and so it does while the bar is
+        // open. Leaving it for the rest of the notch starts the wait over, a little longer.
+        let onNusy = !ui.expanded && Settings.shared.nusyInNotch && Settings.shared.nusyClick && inside && NusyBrain.shared.notchHit(mouse, notch: rect)
+        if onNusy { hoverSince = nil; nusyAt = now }
+        else if CommandBar.shared.isOpen && !ui.expanded { hoverSince = nil }
+        let patience = now.timeIntervalSince(nusyAt) < 1.5 ? 0.45 : 0.12
         let hovering = ui.expanded
             ? (inside || now.timeIntervalSince(leftSince ?? now) < 0.25)
-            : (inside && now.timeIntervalSince(hoverSince ?? now) >= 0.12)
+            : (inside && !onNusy && ui.nusyReply == nil && now.timeIntervalSince(hoverSince ?? now) >= patience)
         // Stay open while macOS asks for camera permission (the mouse goes to that prompt).
         if ui.toast != nil && now >= toastUntil { ui.toast = nil }
-        if heldShut && !inside { heldShut = false }
+        // Under a reply it stays as it is, and when the reply goes it doesn't pop open in its place.
+        if ui.nusyReply != nil { hadReply = true }
+        else if hadReply { hadReply = false; heldShut = heldShut || (inside && !ui.expanded) }
+        if heldShut && !inside && ui.nusyReply == nil { heldShut = false }
         let want = (hovering && !heldShut) || dragNear || camera.asking || now < mirrorHoldUntil || now < toastUntil || now < previewUntil || now < keyOpenUntil
             || (now < peekUntil && (np.hasMedia || foco.session != nil || !activities.items.isEmpty))
         // Dragging a file in needs the drop zone, not the mirror; nor is there one with the add-on off.
@@ -9449,8 +12824,8 @@ final class NotchController {
         if want != ui.expanded {
             // Closing the notch closes the mirror, which turns the camera off.
             if !want && ui.mirrorOn { ui.mirrorOn = false }
-            // It opens on the music again next time.
-            if !want && ui.page != .main { ui.page = .main }
+            // It opens next time on the page that was chosen last.
+            if !want { ui.backToChosen() }
             if !want { ui.planID = nil }
             ui.expanded = want
             if want {
@@ -9462,11 +12837,19 @@ final class NotchController {
         }
         if inside { peekUntil = .distantPast; keyOpenUntil = .distantPast }
         if ui.expanded && rows > 0 { activities.markSeen() }
-        let lift = inside && !ui.expanded && !heldShut
-        if ui.hovering != lift { ui.hovering = lift }
+        let lift = inside && !onNusy && !ui.expanded && !heldShut
+        if ui.hovering != lift {
+            ui.hovering = lift
+            if lift && Settings.shared.nusyEnabled { NusyBrain.shared.hello() }
+        }
         let ignore = !(inside || dragNear)
         if panel.ignoresMouseEvents != ignore { panel.ignoresMouseEvents = ignore }
     }
+}
+
+enum QuitRequest {
+    /// Only that service's own tidying up; a person, another app, an update or the end of the session always quit it.
+    static func ignored(from path: String, reason: OSType?) -> Bool { path == "/usr/libexec/linkd" && (reason ?? 0) == 0 }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -9479,13 +12862,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let mic = MicMonitor()
     let battery = Battery()
     private var openHotKey: HotKey?
+    private var commandHotKey: HotKey?
     let lid = LidSensor()
     static let micToggleRequested = Notification.Name("NotchUser.micToggleRequested")
     private var ocrHotKey: HotKey?
     private var micHotKey: HotKey?
     /// Only there while a command waits, so nothing else loses these keys.
     private var approveKeys: [HotKey] = []
+    /// ⌃1 to ⌃4: the open notch's pages. Only there while it's open.
+    private var pageKeys: [HotKey] = []
+    private func updatePageKeys() {
+        let open = controllers.first { $0.ui.expanded && $0.ui.paged && $0.ui.nusyReply == nil }
+        if open == nil { if !pageKeys.isEmpty { pageKeys.removeAll() }; return }
+        guard pageKeys.isEmpty else { return }
+        pageKeys = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4].enumerated().map { n, key in
+            HotKey(keyCode: key, modifiers: controlKey) { [weak self] in
+                guard let c = self?.controllers.first(where: { $0.ui.expanded && $0.ui.paged }), n < c.ui.pages.count else { return }
+                c.ui.choose(c.ui.pages[n])
+                // Being used: it doesn't close under the keys.
+                c.peekUntil = max(c.peekUntil, Date().addingTimeInterval(3))
+            }
+        }
+    }
     private var duckWatch: AnyCancellable?
+
+    /// Siri takes a look at the apps running, and the system service that does it (linkd) believes it was
+    /// the one that opened this one: a minute later it asks it to quit, to leave things as they were.
+    /// Opened again, or clicked in the Dock: its Settings.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        SettingsWindow.shared.show(welcome: !Settings.shared.onboarded)
+        return false
+    }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let log = Logger(subsystem: "io.github.notchuser", category: "quit")
+        guard let e = NSAppleEventManager.shared().currentAppleEvent, e.eventClass == kCoreEventClass, e.eventID == kAEQuitApplication,
+              let pid = e.attributeDescriptor(forKeyword: keySenderPIDAttr)?.int32Value else { return .terminateNow }
+        var path = [CChar](repeating: 0, count: 4096)
+        let from = proc_pidpath(pid, &path, UInt32(path.count)) > 0 ? String(cString: path) : ""
+        // Logging out, restarting and shutting down say so.
+        let reason = e.attributeDescriptor(forKeyword: kAEQuitReason)?.typeCodeValue ?? e.paramDescriptor(forKeyword: kAEQuitReason)?.typeCodeValue
+        let keep = QuitRequest.ignored(from: from, reason: reason)
+        log.notice("quit asked by \(from, privacy: .public): \(keep ? "kept running" : "quitting", privacy: .public)")
+        return keep ? .terminateCancel : .terminateNow
+    }
 
     func applicationWillTerminate(_ notification: Notification) {
         np.restoreVolumeNow()
@@ -9496,11 +12915,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lidMutedMic = false
     var controllers: [NotchController] = []
     var hoverTimer: Timer?
-    private var hot = false
+    private var tickInterval = 0.0
+    private var lastMouse = NSPoint.zero
+    private var mouseMovedAt = Date.distantPast
     private var idleDragCount = NSPasteboard(name: .drag).changeCount
 
     func applicationDidFinishLaunching(_ n: Notification) {
         AppLocation.offerMove()
+        Shelf.current = shelf
+        NusyCloudAI.register()
+        NusyBrain.shared.conversing = { NusyBubble.shared.isPresented }
         rebuild()
         for name in [NSApplication.didChangeScreenParametersNotification, Settings.screensChanged] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
@@ -9560,6 +12984,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 $0.ui.sweepColor = failed ? .red : .green
                 $0.ui.sweep += 1
             }
+            if !failed { NusyBrain.shared.happy() }
             // An agent's result card stays long enough to read.
             self.peek(done.contains { $0.agent != nil && $0.summary != nil } ? 8 : 3)
         }
@@ -9598,7 +13023,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Lyrics.shared.onChange = { [weak self] in self?.controllers.forEach { $0.updateLyric() } }
         np.start()
         foco.start()
-        if !Settings.shared.onboarded { SettingsWindow.shared.show(welcome: true) }
+        if !Settings.shared.onboarded { SettingsWindow.shared.show(welcome: true) } else { SettingsWindow.shared.reopenAfterPermission() }
         audioGuard.update()
         updateOCRHotKey()
         logScreenAccess()
@@ -9628,9 +13053,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setTickRate(hot: true)
         // Mouse events wake the fast loop the moment the cursor heads for a notch
         // (mouse events need no Accessibility permission).
-        let wake: (NSEvent) -> Void = { [weak self] _ in self?.wakeIfNear() }
-        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged], handler: wake)
-        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseDragged]) { e in wake(e); return e }
+        let wake: (NSEvent) -> Void = { [weak self] _ in
+            NusyBrain.shared.inputDidResume()
+            self?.wakeIfNear()
+        }
+        let mouseInput: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+                                               .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel]
+        NSEvent.addGlobalMonitorForEvents(matching: mouseInput, handler: wake)
+        NSEvent.addLocalMonitorForEvents(matching: mouseInput) { e in wake(e); return e }
         // Gestures on the notch: scrolls over a notch window go to its controller first.
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
             guard let c = self?.controllers.first(where: { $0.panel === e.window }) else { return e }
@@ -9639,11 +13069,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// 30 checks a second near the notch, 4 a second otherwise.
-    private func setTickRate(hot: Bool) {
-        guard hot != self.hot || hoverTimer == nil else { return }
-        self.hot = hot
+    /// `still`: near the notch, but the mouse isn't moving: there's nothing to follow 30 times a second.
+    private func setTickRate(hot: Bool, still: Bool = false) {
+        let interval = !hot ? 0.25 : still ? 0.08 : 1.0 / 30
+        guard interval != tickInterval || hoverTimer == nil else { return }
+        tickInterval = interval
         hoverTimer?.invalidate()
-        let interval = hot ? 1.0 / 30 : 0.25
         let t = Timer(timeInterval: interval, repeats: true) { [weak self] _ in self?.tick() }
         t.tolerance = interval * 0.2
         RunLoop.main.add(t, forMode: .common)
@@ -9651,7 +13082,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func wakeIfNear() {
-        guard !hot else { return }
+        guard tickInterval != 1.0 / 30 else { return }
         let mouse = NSEvent.mouseLocation
         if NSEvent.pressedMouseButtons & 1 != 0 || controllers.contains(where: { $0.isHot(mouse) }) {
             setTickRate(hot: true)
@@ -9730,7 +13161,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         battery.update()
         center.addObserver(forName: Settings.batteryChanged, object: nil, queue: .main) { [weak self] _ in self?.battery.update() }
         updateOpenHotKey()
-        center.addObserver(forName: Settings.openKeyChanged, object: nil, queue: .main) { [weak self] _ in self?.updateOpenHotKey() }
+        updateCommandHotKey()
+        center.addObserver(forName: Settings.openKeyChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.updateOpenHotKey()
+            self?.updateCommandHotKey()
+        }
+        CommandReader.np = np
+        NusyFloat.shared.start()
+        if Settings.shared.nusyEnabled && Settings.shared.nusySounds { NusySound.shared.prepare() }
+        NusyWake.shared.onWake = { NusyAI.shared.cancel() }
+        NusyWake.shared.update()
+        CommandBar.shared.onResult = { [weak self] toast in self?.showToast(toast, seconds: 2.2) }
         center.addObserver(forName: QuickNote.opened, object: nil, queue: .main) { [weak self] _ in
             self?.controllers.forEach { $0.closeUntilMouseLeaves() }
         }
@@ -9776,6 +13217,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// ⌃⌥N: opens the notch without the mouse; again (or moving the mouse in and out) closes it.
+    private func updateCommandHotKey() {
+        commandHotKey = Settings.shared.commandBarEnabled
+            ? HotKey(keyCode: kVK_ANSI_K, modifiers: controlKey | optionKey) { CommandBar.shared.toggle() }
+            : nil
+    }
+
     private func updateOpenHotKey() {
         openHotKey = Settings.shared.openKeyEnabled
             ? HotKey(keyCode: kVK_ANSI_N, modifiers: controlKey | optionKey) { [weak self] in
@@ -9869,10 +13316,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             peek(3)
         case "settings":
             // notchuser://settings?pane=agents
-            SettingsWindow.shared.show(welcome: false, pane: q["pane"].flatMap(SettingsModel.Pane.init(rawValue:)) ?? .general)
+            SettingsWindow.shared.show(welcome: false, pane: q["pane"].flatMap(SettingsModel.Pane.init(rawValue:)), nusyTab: q["tab"].flatMap(NusySettingsTab.init(rawValue:)))
         case "welcome":
             // The first-launch walkthrough again (Settings has a button for it too).
             SettingsWindow.shared.show(welcome: true)
+        case "nusy":
+            // Nusy says something beside the notch, blinks and goes (also handy from your own Shortcuts).
+            let said = String((q["say"] ?? L("wakeOK")).prefix(600))
+            NusyBubble.shared.done(said, linger: NusyBubble.reading(said))
         case "awake":
             // notchuser://awake?hours=2, ?minutes=30, nothing for until turned off, ?off=1 to stop.
             if q["off"] != nil { Launcher.shared.stopAwake(); return }
@@ -9940,10 +13391,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileDrag = types.contains(.fileURL) || types.contains(.URL) || types.contains(.string)
         }
         controllers.forEach { $0.tick(fileDrag: fileDrag, np: np, shelf: shelf, foco: foco, activities: activities) }
+        updatePageKeys()
         let viewing = controllers.contains { $0.ui.lyricsMode }
         if Lyrics.shared.viewing != viewing { Lyrics.shared.viewing = viewing }
         let mouse = NSEvent.mouseLocation
-        setTickRate(hot: mouseDown || controllers.contains(where: { $0.isHot(mouse) }))
+        if mouse != lastMouse { lastMouse = mouse; mouseMovedAt = Date() }
+        setTickRate(hot: mouseDown || controllers.contains(where: { $0.isHot(mouse) }),
+                    still: !mouseDown && Date().timeIntervalSince(mouseMovedAt) > 1)
     }
 }
 
@@ -9962,6 +13416,13 @@ func editMenu() -> NSMenu {
         i.keyEquivalentModifierMask = mods
         edit.addItem(i)
     }
+    // The first one is the app's own; closing a window is all it offers (⌘Q would close the notch too).
+    let app = NSMenu(title: "NotchUser")
+    app.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+    app.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+    let first = NSMenuItem()
+    first.submenu = app
+    bar.addItem(first)
     let holder = NSMenuItem()
     holder.submenu = edit
     bar.addItem(holder)

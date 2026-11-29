@@ -1,0 +1,27 @@
+{
+  "call": {
+    "file": "nusy_call.wav",
+    "duration": 0.57,
+    "taps": [
+      0.006,
+      0.211
+    ]
+  },
+  "complete": {
+    "file": "nusy_success.wav",
+    "duration": 0.75,
+    "taps": [
+      0.006,
+      0.159,
+      0.356
+    ]
+  },
+  "clarify": {
+    "file": "nusy_clarification.wav",
+    "duration": 0.7,
+    "taps": [
+      0.006,
+      0.332
+    ]
+  }
+}

@@ -1,0 +1,215 @@
+import AppKit
+import EventKit
+
+/// Reminders and the calendar, with macOS's own store. What's in them is read here, shown in the bubble and
+/// goes nowhere else: never into a conversation with a model.
+enum NusyAgenda {
+    private static let store = EKEventStore()
+    /// The last thing added, for the Undo button. An identifier, never a copy.
+    private static var added: (id: String, event: Bool, date: Date)?
+    private static var latest = UUID()
+
+    /// When the agenda was last read, so "e amanhã?" right after it means that day's agenda. Only for three minutes.
+    private(set) static var readAt: Date?
+    static func following(_ input: String) -> NotchCommand? {
+        guard let readAt, Date().timeIntervalSince(readAt) < 180, let intent = NusyAgendaIntent.follow(input) else { return nil }
+        return command(for: intent)
+    }
+
+    static func register() { NusyAI.keepsOut = { NusyAgendaIntent.parse(NusyCommandIntent.prepared($0)) != nil } }
+
+    static func command(for intent: NusyAgendaIntent) -> NotchCommand {
+        switch intent {
+        case .remind(let title, let when):
+            let shown = title.isEmpty ? L("agendaReminder") : title
+            return later(L("agendaRemind", shown + (when.map { " · " + spoken($0) } ?? "")), icon: "bell.badge", needs: .reminder) {
+                do {
+                    try add(reminder: shown, when: when)
+                    return (.init(icon: "bell.badge", title: shown, detail: when.map { L("agendaRemindAt", spoken($0)) } ?? L("agendaRemindKept"), ok: true), true)
+                } catch { return (.init(icon: "bell.badge", title: L("agendaFailed"), detail: nil, ok: false), false) }
+            }
+        case .event(let title, let when):
+            return later(L("agendaEvent", title + " · " + spoken(when)), icon: "calendar.badge.plus", needs: .event) {
+                do {
+                    try add(event: title, when: when)
+                    return (.init(icon: "calendar.badge.plus", title: title, detail: L("agendaEventAt", spoken(when)), ok: true), true)
+                } catch { return (.init(icon: "calendar", title: L("agendaFailed"), detail: nil, ok: false), false) }
+            }
+        case .agenda(let from, let to):
+            return later(L("agendaRead"), icon: "calendar", needs: .event) { readAt = Date(); return (day(from, to), false) }
+        case .next:
+            return later(L("agendaRead"), icon: "calendar", needs: .event) {
+                readAt = Date()
+                let now = Date()
+                let e = events(now, now.addingTimeInterval(30 * 86400)).first { !$0.isAllDay && $0.startDate > now }
+                guard let e else { return (.init(icon: "calendar", title: L("agendaNoNext"), detail: nil, ok: true), false) }
+                return (.init(icon: "calendar", title: e.title ?? "", detail: spoken(.init(date: e.startDate, hasTime: true)), ok: true), false)
+            }
+        case .tooOften:
+            return NotchCommand(title: L("agendaReminder"), icon: "bell.badge", answers: true) { .init(icon: "bell.badge", title: L("agendaTooOften"), detail: nil, ok: false) }
+        case .reminders:
+            return NotchCommand(title: L("agendaReminders"), icon: "checklist", answers: true, completionIsDeferred: true) {
+                begin("checklist", .reminder) { done in
+                    store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { list in
+                        let all = (list ?? []).sorted { (due($0) ?? .distantFuture) < (due($1) ?? .distantFuture) }
+                        let lines = all.prefix(6).map { r in "• " + String((r.title ?? "").prefix(60)) + (due(r).map { " · " + spoken(.init(date: $0, hasTime: r.dueDateComponents?.hour != nil)) } ?? "") }
+                        let toast = NotchState.Toast(icon: "checklist", title: all.isEmpty ? L("agendaNoReminders") : L("agendaRemindersTitle", all.count),
+                                                     detail: lines.isEmpty ? nil : lines.joined(separator: "\n") + (all.count > 6 ? "\n…" : ""), ok: true)
+                        DispatchQueue.main.async { done(toast, false) }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Asking macOS, doing it, saying it
+
+    static func allowed(_ type: EKEntityType) -> Bool { EKEventStore.authorizationStatus(for: type) == .fullAccess }
+    static func ask(_ type: EKEntityType, _ done: @escaping (Bool) -> Void) {
+        // Opened before the permission, the store would still show itself empty.
+        let end: (Bool, Error?) -> Void = { ok, _ in DispatchQueue.main.async { if ok { store.reset() }; done(ok) } }
+        if type == .reminder { store.requestFullAccessToReminders(completion: end) } else { store.requestFullAccessToEvents(completion: end) }
+    }
+    private static func later(_ title: String, icon: String, needs: EKEntityType, _ work: @escaping () -> (NotchState.Toast, Bool)) -> NotchCommand {
+        NotchCommand(title: title, icon: icon, answers: true, completionIsDeferred: true) {
+            begin(icon, needs) { done in let r = work(); done(r.0, r.1) }
+        }
+    }
+    /// macOS may be asking for permission meanwhile: what was asked for is still done, and said if its reply is still the one shown.
+    private static func begin(_ icon: String, _ type: EKEntityType, _ work: @escaping (@escaping (NotchState.Toast, Bool) -> Void) -> Void) -> NotchState.Toast {
+        let id = UUID(), starting = L("agendaLooking")
+        latest = id
+        DispatchQueue.main.async {
+            let shown = NusyBubble.shared.isPresented && NusyBubble.shared.displayedText == starting
+            let ticket = NusyBubble.shared.presentationToken
+            func say(_ t: NotchState.Toast, _ undo: Bool, _ buttons: [NusyAction] = []) {
+                guard id == latest, shown, NusyBubble.shared.isPresented, ticket == NusyBubble.shared.presentationToken else { return }
+                let text = t.detail.map { t.title + "\n" + $0 } ?? t.title
+                NusyBubble.shared.done(text, linger: NusyBubble.reading(text), expression: t.ok ? .answering : .confused)
+                let all = buttons + (undo ? [undoButton] : [])
+                if !all.isEmpty { NusyBubble.shared.offer(all, wait: 10) }
+            }
+            func go() { work { t, undo in say(t, undo) } }
+            if allowed(type) { return go() }
+            ask(type) { ok in
+                if ok { return go() }
+                let pane = type == .reminder ? "Privacy_Reminders" : "Privacy_Calendars"
+                say(.init(icon: icon, title: L(type == .reminder ? "agendaNeedsReminders" : "agendaNeedsCalendar"), detail: nil, ok: false), false,
+                    [NusyAction(kind: .open, title: L("openSettings")) { NusyPermissions.open(pane); NusyBubble.shared.dismiss("button") }])
+            }
+        }
+        return .init(icon: icon, title: starting, detail: nil, ok: true)
+    }
+
+    // MARK: Adding and taking back
+
+    private enum Problem: Error { case nowhere }
+    static func add(reminder title: String, when: NusyAgendaIntent.When?) throws {
+        guard let list = store.defaultCalendarForNewReminders() else { throw Problem.nowhere }
+        let r = EKReminder(eventStore: store)
+        r.title = title; r.calendar = list
+        if let when {
+            let units: Set<Calendar.Component> = when.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
+            r.dueDateComponents = Calendar.current.dateComponents(units, from: when.date)
+            if when.hasTime { r.addAlarm(EKAlarm(absoluteDate: when.date)) }
+            if let rule = rule(when.repeats) { r.addRecurrenceRule(rule) }
+        }
+        try store.save(r, commit: true)
+        added = (r.calendarItemIdentifier, false, Date())
+    }
+    static func add(event title: String, when: NusyAgendaIntent.When) throws {
+        guard let calendar = store.defaultCalendarForNewEvents else { throw Problem.nowhere }
+        let e = EKEvent(eventStore: store)
+        e.title = title; e.calendar = calendar
+        e.startDate = when.date
+        e.isAllDay = !when.hasTime
+        e.endDate = when.hasTime ? when.date.addingTimeInterval(3600) : when.date
+        if when.hasTime { e.addAlarm(EKAlarm(relativeOffset: -900)) }
+        if let rule = rule(when.repeats) { e.addRecurrenceRule(rule) }
+        try store.save(e, span: .thisEvent, commit: true)
+        added = (e.calendarItemIdentifier, true, Date())
+    }
+    private static func rule(_ r: NusyAgendaIntent.Repeat?) -> EKRecurrenceRule? {
+        switch r {
+        case nil: return nil
+        case .days(let n): return EKRecurrenceRule(recurrenceWith: .daily, interval: n, end: nil)
+        case .weeks(let n): return EKRecurrenceRule(recurrenceWith: .weekly, interval: n, end: nil)
+        case .months(let n): return EKRecurrenceRule(recurrenceWith: .monthly, interval: n, end: nil)
+        case .workdays:
+            return EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, daysOfTheWeek: [.monday, .tuesday, .wednesday, .thursday, .friday].map { EKRecurrenceDayOfWeek($0) },
+                                    daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)
+        }
+    }
+    private static var undoButton: NusyAction { NusyAction(kind: .undo, title: L("actUndo"), run: undo) }
+    private static func undo() {
+        guard let a = added, let item = store.calendarItem(withIdentifier: a.id) else { NusyBubble.shared.dismiss("button"); return }
+        added = nil
+        let ok: Bool
+        if let e = item as? EKEvent { ok = (try? store.remove(e, span: e.hasRecurrenceRules ? .futureEvents : .thisEvent, commit: true)) != nil }
+        else if let r = item as? EKReminder { ok = (try? store.remove(r, commit: true)) != nil }
+        else { ok = false }
+        NusyBubble.shared.done(L(ok ? "agendaUndone" : "agendaFailed"), linger: 4, expression: ok ? .happy : .confused)
+    }
+    /// After a model's answer that added one.
+    static func offerUndo() {
+        if let a = added, Date().timeIntervalSince(a.date) < 4 { NusyBubble.shared.offer([undoButton], wait: 10) }
+    }
+    /// For a cloud model's tool, only when a reminder was asked for. Says what was really kept.
+    static func fromModel(title: String, when: String, asked: String) async -> String {
+        let title = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        guard asked.range(of: #"lembr|avis|anota|remind|recu[eé]rda"#, options: [.regularExpression, .caseInsensitive]) != nil, !title.isEmpty else { return "The user didn't ask for a reminder." }
+        var moment: NusyAgendaIntent.When?
+        if !when.isEmpty {
+            let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = when.count > 10 ? "yyyy-MM-dd'T'HH:mm" : "yyyy-MM-dd"
+            guard let d = f.date(from: String(when.prefix(16))), d > (when.count > 10 ? Date().addingTimeInterval(-60) : Calendar.current.startOfDay(for: Date()).addingTimeInterval(-1)) else { return "That moment isn't valid or has passed. Use YYYY-MM-DDTHH:MM." }
+            moment = .init(date: d, hasTime: when.count > 10)
+        }
+        let ok = await withCheckedContinuation { c in DispatchQueue.main.async { allowed(.reminder) ? c.resume(returning: true) : ask(.reminder) { c.resume(returning: $0) } } }
+        guard ok else { return "macOS didn't allow reminders. The user can allow them in System Settings, Privacy, Reminders." }
+        let at = moment
+        return await MainActor.run { (try? add(reminder: title, when: at)) != nil ? "Kept: \(title)" + (at.map { ", " + spoken($0) } ?? ", with no time") : "It couldn't be saved." }
+    }
+
+    // MARK: Reading
+
+    private static func due(_ r: EKReminder) -> Date? { r.dueDateComponents.flatMap { Calendar.current.date(from: $0) } }
+    private static func events(_ from: Date, _ to: Date) -> [EKEvent] {
+        store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
+            .filter { $0.status != .canceled }.sorted { ($0.isAllDay ? 0 : 1, $0.startDate) < ($1.isAllDay ? 0 : 1, $1.startDate) }
+    }
+    private static func day(_ from: Date, _ to: Date) -> NotchState.Toast {
+        let many = to.timeIntervalSince(from) > 26 * 3600
+        // The list of a week goes by its days; a day's, all-day first.
+        let all = many ? events(from, to).sorted { $0.startDate < $1.startDate } : events(from, to)
+        let when = many ? L("agendaWeek") : spoken(.init(date: from, hasTime: false))
+        guard !all.isEmpty else { return .init(icon: "calendar", title: L("agendaFree", when), detail: nil, ok: true) }
+        let time = DateFormatter(); time.locale = locale; time.timeStyle = .short; time.dateStyle = .none
+        let lines = all.prefix(6).map { e -> String in
+            let t = e.isAllDay ? L("agendaAllDay") : time.string(from: e.startDate)
+            return "• " + (many ? spoken(.init(date: e.startDate, hasTime: false)) + ", " : "") + t + " · " + String((e.title ?? "").prefix(60))
+        }
+        return .init(icon: "calendar", title: L("agendaTitle", when, all.count), detail: lines.joined(separator: "\n") + (all.count > 6 ? "\n…" : ""), ok: true)
+    }
+    private static var locale: Locale {
+        switch Settings.shared.resolved { case "pt": return Locale(identifier: "pt_BR"); case "es": return Locale(identifier: "es"); default: return Locale(identifier: "en_US") }
+    }
+    /// "hoje, 15:00", "sexta-feira, 27 de novembro".
+    static func spoken(_ w: NusyAgendaIntent.When) -> String {
+        let c = Calendar.current, time = DateFormatter(), dayF = DateFormatter()
+        time.locale = locale; time.timeStyle = .short; time.dateStyle = .none
+        dayF.locale = locale; dayF.setLocalizedDateFormatFromTemplate(c.isDate(w.date, equalTo: Date(), toGranularity: .year) ? "EEEdMMM" : "dMMMyyyy")
+        let day = c.isDateInToday(w.date) ? L("agendaToday") : c.isDateInTomorrow(w.date) ? L("agendaTomorrow") : dayF.string(from: w.date)
+        let base = w.hasTime ? day + ", " + time.string(from: w.date) : day
+        switch w.repeats {
+        case nil: return base
+        case .days(1): return base + " · " + L("agendaEveryDay")
+        case .weeks(1): return base + " · " + L("agendaEveryWeek")
+        case .months(1): return base + " · " + L("agendaEveryMonth")
+        case .workdays: return base + " · " + L("agendaWorkdays")
+        case .days(let n): return base + " · " + L("agendaEveryDays", n)
+        case .weeks(let n): return base + " · " + L("agendaEveryWeeks", n)
+        case .months(let n): return base + " · " + L("agendaEveryMonths", n)
+        }
+    }
+}

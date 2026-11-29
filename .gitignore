@@ -5,3 +5,8 @@ dist/
 
 # macOS
 .DS_Store
+
+# Local measurement reports and tool caches (may contain paths of this Mac)
+Reports/
+__pycache__/
+*.pyc
