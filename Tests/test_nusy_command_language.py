@@ -10,6 +10,10 @@ func check(_ yes: Bool, _ name: String) { if !yes { print("FAIL: " + name); fail
 for text in ["dá play no Spotify", "dar play no Spotify", "play no Spotify", "pode dar o play no Spotify, por favor?", "Nusy, retoma no Spotify"] {
  check(NusyCommandIntent.parse(text) == .spotifyPlay, "Spotify: " + text)
 }
+check(NusyCommandIntent.parse("abre o spotify e pesquisa no youtube lofi") == .unsupported, "another service named: ask, don't search Spotify")
+check(NusyCommandIntent.parse("abre o google e pesquisa no youtube gatos") == .unsupported, "another service named after Google")
+check(NusyCommandIntent.parse("abre o spotify e pesquisa jazz no spotify") == .spotifySearch("jazz"), "Spotify named twice")
+check(NusyCommandIntent.parse("abre o google e pesquisa receita") == .webSearch("receita"), "Google search still works")
 for (text, name) in [("abrir o app Safari", "Safari"), ("abre o aplicativo Calculadora", "Calculadora"), ("poderia abrir VS Code?", "VS Code"), ("abrir X", "X")] {
  check(NusyCommandIntent.parse(text) == .openApp(name), "app: " + text)
 }

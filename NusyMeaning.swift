@@ -12,7 +12,7 @@ enum NusyMeaning {
         let words = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         return words.isEmpty || words.allSatisfy(pointing.contains)
     }
-    private static let verb = #"^(?:e |and |y |depois |entao )?(?:abre|abra|abrir|fecha|feche|toca|toque|tocar|play|coloca|coloque|poe|bota|timer|alarme|pausa|pause|volume|aumenta|abaixa|me lembra|me lembre|marca|agenda|pesquisa|pesquise|mostra|mostre|me traz|traz|organiza|curte|curtir|proxima|pula|bloqueia|anota|me diz|me fala|qual|quais|como|quanto|quantos|que horas|vai|previsao|open|close|start|set|show|remind|what|how|abre|cierra)\b"#
+    private static let verb = #"^(?:e |and |y |depois |entao )?(?:abre|abra|abrir|fecha|feche|toca|toque|tocar|play|coloca|coloque|poe|bota|timer|alarme|pausa|pause|volume|aumenta|abaixa|me lembra|me lembre|marca|agenda|pesquisa|pesquise|mostra|mostre|me traz|traz|organiza|curte|curtir|proxima|pula|bloqueia|anota|me diz|me fala|qual|quais|como|quanto|quantos|que horas|vai|previsao|liga|desliga|ativa|desativa|open|close|start|set|show|remind|what|how|turn|abre|cierra)\b"#
     /// "Abre o Safari, toca lo-fi e timer de 25 minutos": each thing by itself, or nothing when it's a single one.
     static func parts(_ text: String) -> [String] {
         let f = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()

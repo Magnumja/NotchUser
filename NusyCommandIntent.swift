@@ -18,6 +18,10 @@ enum NusyCommandIntent: Equatable {
     static func normalized(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
     }
+    private static func elsewhere(_ rest: String, but service: String) -> Bool {
+        let named = normalized(rest).range(of: #"\b(?:no|na|on|en|in)\s+(?:o\s+|a\s+)?(youtube|google|spotify)\b"#, options: .regularExpression)
+        return named.map { !normalized(rest)[$0].hasSuffix(service) } ?? false
+    }
     private static func capture(_ text: String, _ pattern: String) -> String? {
         let regex = try! NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
@@ -64,19 +68,25 @@ enum NusyCommandIntent: Equatable {
         if let query = capture(text, #"^(?:pesquisa|pesquisar|pesquise|busca|busque|procura|procure|search)\s+(?:no|on|en)\s+google\s+(?:por\s+)?(.+)$"#) { return .webSearch(query) }
         if let query = capture(text, "^youtube[:, ]+" + search + "(.+)$") { return .youtubeSearch(query) }
         if let rest = capture(text, "^" + open + #"youtube\s+(?:e|and|y)\s+(.+)$"#) {
+            // "Abre o Youtube e pesquisa no YouTube…" names somewhere else: better to ask than search the wrong place.
+            if elsewhere(rest, but: "youtube") { return .unsupported }
             if let query = capture(rest, "^" + search + "(.+)$") { return .youtubeSearch(query) }
             return .unsupported
         }
         if folded.range(of: "^" + open + "youtube$", options: .regularExpression) != nil { return .openYouTube }
 
         if let rest = capture(text, "^" + open + #"google\s+(?:e|and|y)\s+(.+)$"#) {
+            // "Abre o Google e pesquisa no YouTube…" names somewhere else: better to ask than search the wrong place.
+            if elsewhere(rest, but: "google") { return .unsupported }
             if let query = capture(rest, "^" + search + "(.+)$") { return .webSearch(query) }
             return .unsupported
         }
         if let rest = capture(text, "^" + open + #"spotify\s+(?:e|and|y)\s+(.+)$"#) {
+            // "Abre o Spotify e pesquisa no YouTube…" names somewhere else: better to ask than search the wrong place.
+            if elsewhere(rest, but: "spotify") { return .unsupported }
             let play: Set<String> = ["play", "dar play", "da play", "dar o play", "da o play", "play musica", "dar play na musica", "da play na musica", "tocar", "toca", "tocar musica", "tocar a musica", "reproduzir", "reproduzir a musica", "play music"]
             if play.contains(normalized(rest)) { return .spotifyPlay }
-            if let query = capture(rest, "^" + search + "(.+)$") { return .spotifySearch(query) }
+            if let query = capture(rest, "^" + search + #"(.+?)(?:\s+(?:no|on|en)\s+spotify)?$"#) { return .spotifySearch(query) }
             if let query = capture(rest, #"^(?:dar\s+play|d[aá]\s+play|tocar|toca|reproduzir|play|abrir|abre)(?:\s+(?:a|na))?(?:\s+m[uú]sica)?(?:\s+(?:do|de|da))?\s+(.+)$"#),
                !["musica", "a musica", "na musica"].contains(normalized(query)) { return .spotifySearch(query) }
             return .unsupported
