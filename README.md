@@ -48,6 +48,18 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
 
+## New in 1.11
+
+**Meet Nusy.** The little creature with eyes in your notch now listens and helps. Say **"Ei, Nusy"** (or click it, or press ⌃⌥K twice) and ask: "open Spotify and play jazz", "timer 10 min", "will it rain tomorrow?", "remind me to call John at 3 pm", "what do I have today?". Then just "and tomorrow?". Listening for the name uses only on-device recognition. It's off until you turn it on in **Settings → Nusy**.
+
+**Also:**
+
+- **Weather, reminders and calendar,** in macOS's own Reminders and Calendar.
+- **Files and routines:** find, bring and tidy files; save several steps under a name and run them with "focus mode".
+- **It learns how you call it,** and you can teach it in five tries.
+- **Optional AI** for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own Anthropic, OpenAI or DeepSeek key.
+- **New Settings,** all black with an aurora behind and living icons. The welcome, the command bar and the quick note have the same look.
+
 ## New in 1.10.1
 
 **See what your agent is doing.** Claude Code's row shows the action of the moment ("Editing main.swift", "Running the tests"), how many helpers are working, and when it compacts the conversation. When it's waiting for your next message, the notch tells you.
@@ -196,6 +208,8 @@ Requires **macOS 14 Sonoma or later**, Apple Silicon or Intel.
 - Network requests: the Spotify cover art (from Spotify); once a day, the latest version number from GitHub, to tell you when an update is out (turn it off in **Settings → General**), and the new version itself from GitHub if you click to install it; and, only if you turn lyrics on and open them, the song's title, artist and length to [LRCLIB](https://lrclib.net), a free lyrics database.
 - Sites you add to the notch: their icon, fetched once from the site itself and kept on your Mac. Only when a site turns the app away (LinkedIn, Crunchyroll…) is just its name sent to Google's or DuckDuckGo's icon service.
 - Agents and activities stay on your Mac: they talk to the notch through local files. Connecting an agent only adds NotchUser's hooks to its settings, after a backup. Private mode keeps your prompts and the agents' answers out of the notch.
+- Spotify: only if you connect your own Spotify app in Settings → Add-ons, liking, shuffle and repeat go through Spotify's Web API, and only to Spotify's own hosts.
+- Nusy: listening for "Ei, Nusy" uses only on-device recognition, and no sound is ever recorded or sent. Only when you ask about the weather does the city's name go to [Open-Meteo](https://open-meteo.com). Reminders and events stay in macOS. The optional AI sends your request only to what you set up (Ollama on your Mac, or your own Anthropic, OpenAI or DeepSeek key, kept sealed to this Mac).
 - Text recognition runs on your Mac and the image is deleted right away. Every permission is asked only by the feature that needs it.
 
 ## Performance
