@@ -347,7 +347,7 @@ struct NusyCloudAI: NusyAIBackend {
                 return plan
             }
             var results: [(call: NusyCloudCall, output: String)] = []
-            for call in turn.calls.prefix(6) { 
+            for call in turn.calls.prefix(6) {
                 // The browser only opens when asked for.
                 if call.name == "mac_action" && opensSearch(call) { results.append((call, "Not opened: the user didn't ask to open it. Use web_search and answer.")); continue }
                 results.append((call, try await run(call, asked: input, key: key, found: &found, sources: &sources, draft: &draft)))

@@ -76,7 +76,7 @@ enum NusyFiles {
                 for f in inside { add(Array(mdfind(match.kind, in: f).prefix(300)), folderCounts: true) }
             }
             // Written inside the document (Spotlight's own index, nothing is opened).
-            if best() < 5, let q = match.inside { 
+            if best() < 5, let q = match.inside {
                 // Documents only: code mentions everything.
                 let kinds = !match.only.isEmpty ? match.only : !match.prefer.isEmpty ? match.prefer : NusyFileMatch.opens
                 add(Array(mdfind("(" + q + ")" + files, in: root).filter { kinds.contains(($0 as NSString).pathExtension.lowercased()) }.prefix(200)), flat: 3)
