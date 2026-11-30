@@ -187,6 +187,10 @@ final class Settings: ObservableObject {
     }
     static let micChanged = Notification.Name("NotchUser.micSettingChanged")
     /// A short note in the notch when the charger goes in or out, and when the battery runs low.
+    /// About ten minutes before a Calendar event, the notch says so. Only once the Calendar is allowed (it never asks by itself).
+    /// The last 10 texts and links copied, in the notch's menu. Off unless chosen; only in memory.
+    @Published var clipboardHistory: Bool { didSet { d.set(clipboardHistory, forKey: "clipboardHistory"); ClipboardHistory.shared.update() } }
+    @Published var nextEventEnabled: Bool { didSet { d.set(nextEventEnabled, forKey: "nextEventEnabled") } }
     @Published var batteryEnabled: Bool {
         didSet {
             d.set(batteryEnabled, forKey: "batteryEnabled")
@@ -285,6 +289,8 @@ final class Settings: ObservableObject {
         gesturesEnabled = d.bool(forKey: "gesturesEnabled")
         micEnabled = d.bool(forKey: "micEnabled")
         batteryEnabled = d.object(forKey: "batteryEnabled") as? Bool ?? true
+        nextEventEnabled = d.object(forKey: "nextEventEnabled") as? Bool ?? true
+        clipboardHistory = d.bool(forKey: "clipboardHistory")
         openKeyEnabled = d.bool(forKey: "openKeyEnabled")
         launcherEnabled = d.object(forKey: "launcherEnabled") as? Bool ?? true
         commandBarEnabled = d.object(forKey: "commandBarEnabled") as? Bool ?? true
@@ -709,7 +715,10 @@ enum Strings {
         "mathCommand": ["en": "Calculate %@", "pt": "Calcular %@", "es": "Calcular %@"],
         "mathZero": ["en": "You cannot divide by zero.", "pt": "Não dá para dividir por zero.", "es": "No se puede dividir por cero."],
         "mathInvalid": ["en": "I couldn’t calculate that expression.", "pt": "Não consegui calcular essa expressão.", "es": "No pude calcular esa expresión."],
-        "mathHint": ["en": "Try “12 × 8”, “(2 + 3) / 5” or “15% de 200”.", "pt": "Tente “12 vezes 8”, “(2 + 3) / 5” ou “15% de 200”.", "es": "Prueba “12 × 8”, “(2 + 3) / 5” o “15% de 200”."],
+        "agendaConfirmRemind": ["en": "Make a reminder: “%@”?", "pt": "Criar o lembrete “%@”?", "es": "¿Crear el recordatorio “%@”?"],
+        "agendaCreateReminder": ["en": "Make reminder", "pt": "Criar lembrete", "es": "Crear recordatorio"],
+        "mathRoot": ["en": "A negative number has no real square root.", "pt": "Número negativo não tem raiz quadrada real.", "es": "Un número negativo no tiene raíz cuadrada real."],
+        "mathHint": ["en": "Try “12 × 8”, “2 to the power of 10”, “square root of 144” or “15% of 200”.", "pt": "Tente “12 vezes 8”, “2 elevado a 10”, “raiz quadrada de 144” ou “15% de 200”.", "es": "Prueba “12 × 8”, “2 elevado a 10”, “raíz cuadrada de 144” o “15% de 200”."],
         "appNotFound": ["en": "I couldn’t find %@.", "pt": "Não encontrei %@.", "es": "No encontré %@."],
         "appNameHint": ["en": "Use the app name shown in Applications, or the name of one of your launcher items.", "pt": "Use o nome que aparece em Aplicativos ou o nome de um atalho do seu lançador.", "es": "Usa el nombre de Aplicaciones o el de un acceso de tu lanzador."],
         "cmd.help": ["en": "More examples", "pt": "Mais exemplos", "es": "Más ejemplos"],
@@ -946,6 +955,18 @@ enum Strings {
                        "pt": "A câmera só é usada pelo espelho do notch, e só enquanto ele está aberto.",
                        "es": "La cámara solo la usa el espejo del notch, y solo mientras está abierto."],
         // Lyrics
+        "addonClipboard": ["en": "Recently copied", "pt": "Copiados recentemente", "es": "Copiado recientemente"],
+        "addonClipboardHint": ["en": "The last 10 texts and links you copied, in the notch's right-click menu, to copy again. Only in memory, gone when NotchUser quits; what password managers mark as secret is never kept.",
+                               "pt": "Os últimos 10 textos e links que você copiou, no menu do botão direito do notch, para copiar de novo. Só na memória, some quando o NotchUser fecha; o que gerenciadores de senha marcam como secreto nunca é guardado.",
+                               "es": "Los últimos 10 textos y enlaces que copiaste, en el menú del clic derecho del notch, para copiarlos otra vez. Solo en memoria, se borra al cerrar NotchUser; lo que los gestores de contraseñas marcan como secreto nunca se guarda."],
+        "menuCopied": ["en": "Recently copied", "pt": "Copiados recentemente", "es": "Copiado recientemente"],
+        "menuCopiedClear": ["en": "Forget them", "pt": "Esquecer todos", "es": "Olvidarlos"],
+        "addonNextEvent": ["en": "Next event", "pt": "Próximo compromisso", "es": "Próximo evento"],
+        "addonNextEventHint": ["en": "About 10 minutes before a Calendar event, the notch shows it. Only if NotchUser can read your Calendar; it stays on this Mac.",
+                               "pt": "Uns 10 minutos antes de um evento do Calendário, o notch mostra. Só se o NotchUser puder ler seu Calendário; nada sai deste Mac.",
+                               "es": "Unos 10 minutos antes de un evento del Calendario, el notch lo muestra. Solo si NotchUser puede leer tu Calendario; nada sale de este Mac."],
+        "nextEventIn": ["en": "In %d min · %@", "pt": "Em %d min · %@", "es": "En %d min · %@"],
+        "nextEventNow": ["en": "Now · %@", "pt": "Agora · %@", "es": "Ahora · %@"],
         "addonLyrics": ["en": "Synced lyrics", "pt": "Letras sincronizadas", "es": "Letras sincronizadas"],
         "addonLyricsHint": ["en": "A lyrics button in the player. Lyrics come from LRCLIB, a free database, only when you open them: just the song's title, artist and length are sent.",
                             "pt": "Um botão de letra no player. As letras vêm do LRCLIB, um banco gratuito, só quando você abre: apenas o nome da música, o artista e a duração são enviados.",
@@ -3503,6 +3524,56 @@ struct ShelfEntry: Codable, Hashable, Identifiable {
         case .link: return URL(string: value).map { $0 as NSURL } ?? value as NSString
         case .text: return value as NSString
         }
+    }
+}
+
+/// The last texts and links copied: only in memory, only when turned on, gone when the app quits. What password
+/// managers mark as secret (concealed, transient or generated) is never kept.
+final class ClipboardHistory {
+    static let shared = ClipboardHistory()
+    static let limit = 10
+    private(set) var items: [String] = []
+    private var count = NSPasteboard.general.changeCount
+    private var timer: Timer?
+    private static let secret: Set<String> = ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.AutoGeneratedType",
+                                              "com.agilebits.onepassword", "de.petermaurer.TransientPasteboardType"]
+
+    func update() {
+        if Settings.shared.clipboardHistory {
+            guard timer == nil else { return }
+            count = NSPasteboard.general.changeCount   // what was copied before it was turned on stays out
+            let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.check() }
+            t.tolerance = 0.5
+            RunLoop.main.add(t, forMode: .common)
+            timer = t
+        } else {
+            timer?.invalidate(); timer = nil
+            items = []
+        }
+    }
+    private func check() {
+        let board = NSPasteboard.general
+        guard board.changeCount != count else { return }
+        count = board.changeCount
+        let types = Set((board.types ?? []).map(\.rawValue))
+        guard types.isDisjoint(with: Self.secret), let text = board.string(forType: .string) else { return }
+        items = Self.adding(text, to: items)
+    }
+    /// The newest first, once each, blank and huge ones left out.
+    static func adding(_ text: String, to list: [String]) -> [String] {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 20_000 else { return list }
+        return Array(([text] + list.filter { $0 != text }).prefix(limit))
+    }
+    func copy(_ text: String) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(text, forType: .string)
+    }
+    func clear() { items = [] }
+    /// One line for the menu.
+    static func line(_ text: String) -> String {
+        let flat = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        return flat.count > 44 ? String(flat.prefix(43)) + "…" : flat
     }
 }
 
@@ -8930,7 +9001,8 @@ enum NotchMenu {
         // Only what's there: the song playing, the files, an agent's plan.
         let np = CommandReader.np
         let playing = np?.hasMedia == true, hasPlan = Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true
-        if playing || !shelf.isEmpty || hasPlan {
+        let copied = ClipboardHistory.shared.items
+        if playing || !shelf.isEmpty || hasPlan || !copied.isEmpty {
             m.addItem(.separator())
             m.addItem(.sectionHeader(title: L("menuInside")))
         }
@@ -8956,6 +9028,13 @@ enum NotchMenu {
                 sub.addItem(.separator())
                 sub.addItem(item(L("shareShelf"), "square.and.arrow.up") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shelf.share(shelf.items) } })
                 sub.addItem(item(L("clearShelf"), "trash") { withAnimation(.spring(response: 0.35)) { shelf.clear() } })
+            })
+        }
+        if !copied.isEmpty {
+            m.addItem(submenu(L("menuCopied"), "doc.on.clipboard") { sub in
+                for text in copied { sub.addItem(item(ClipboardHistory.line(text), "doc.on.doc") { ClipboardHistory.shared.copy(text) }) }
+                sub.addItem(.separator())
+                sub.addItem(item(L("menuCopiedClear"), "trash") { ClipboardHistory.shared.clear() })
             })
         }
         if Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true {
@@ -10691,6 +10770,8 @@ struct AddOnsList: View {
                 addon(L("addonHaptics"), L("addonHapticsHint"), $settings.hapticsEnabled)
                 addon(L("addonGlow"), L("addonGlowHint"), $settings.edgeGlowEnabled)
                 addon(L("addonBattery"), L("addonBatteryHint"), $settings.batteryEnabled)
+                addon(L("addonNextEvent"), L("addonNextEventHint"), $settings.nextEventEnabled)
+                addon(L("addonClipboard"), L("addonClipboardHint"), $settings.clipboardHistory)
                 addon(L("addonOpenKey"), L("addonOpenKeyHint"), $settings.openKeyEnabled)
                 addon(L("addonCommand"), L("addonCommandHint"), $settings.commandBarEnabled)
             }
@@ -12924,6 +13005,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppLocation.offerMove()
         Shelf.current = shelf
         NusyCloudAI.register()
+        NusyAgenda.watchNextEvent { [weak self] toast in self?.showToast(toast, seconds: 6) }
+        ClipboardHistory.shared.update()
         NusyBrain.shared.conversing = { NusyBubble.shared.isPresented }
         rebuild()
         for name in [NSApplication.didChangeScreenParametersNotification, Settings.screensChanged] {

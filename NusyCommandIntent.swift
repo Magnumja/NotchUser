@@ -54,8 +54,10 @@ enum NusyCommandIntent: Equatable {
         if ["ajuda", "help", "exemplos", "o que posso pedir", "o que voce faz", "como usar", "ayuda"].contains(folded) { return .help }
         if folded.range(of: #"^(?:(?:da|dar|de)\s+(?:o\s+)?play|play|toca|tocar|reproduz|reproduzir|retoma|retomar|continua|continuar)\s+(?:a\s+musica\s+)?(?:(?:no|o|on|en)\s+)?spotify$"#, options: .regularExpression) != nil { return .spotifyPlay }
         if let math = capture(text, #"^(?:calcula|calcular|calcule|quanto [eé] que [eé]|quanto [eé]|fa[çc]a uma conta(?: de)?|faz uma conta(?: de)?|calcule a conta(?: de)?)\s+(.+)$"#), !folded.hasPrefix("quanto") || NusyAIPlan.isArithmetic(math) { return .calculate(math) }
-        if folded.range(of: #"^[0-9\s.,()+*/%×÷−xX-]+$"#, options: .regularExpression) != nil,
-           folded.contains(where: \.isNumber), folded.contains(where: { "+-*/%×÷−xX".contains($0) }) { return .calculate(text) }
+        if folded.range(of: #"^[0-9\s.,()+*/%×÷−xX^√²³-]+$"#, options: .regularExpression) != nil,
+           folded.contains(where: \.isNumber), folded.contains(where: { "+-*/%×÷−xX^√²³".contains($0) }) { return .calculate(text) }
+        // "Raiz quadrada de 144", "2 elevado a 10", "9 ao quadrado": arithmetic said in words.
+        if folded.range(of: #"^(?:a )?(?:raiz quadrada|raiz|square root|raiz cuadrada)(?: de| of)? [0-9(]|^[0-9.,]+ (?:elevad[oa] a|elevad[oa] ao|ao quadrado$|ao cubo$|squared$|cubed$|to the power of)"#, options: .regularExpression) != nil { return .calculate(text) }
         if let m = music(text) { return .music(m) }
         let open = #"(?:abre|abrir|abra|open|inicia|iniciar)\s+(?:(?:o|a)\s+)?"#
         if normalized(text).range(of: "^" + open + "google$", options: .regularExpression) != nil { return .openGoogle }

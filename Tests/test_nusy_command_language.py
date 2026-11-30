@@ -59,6 +59,11 @@ calculation("1,5 mais 2,25", 3.75)
 calculation("15 por cento de 200", 30)
 calculation("-5 + 2", -3)
 calculation("10 dividido por -2", -5)
+for (text, value) in [("2^10", 1024), ("2 elevado a 10", 1024), ("9 ao quadrado", 81), ("3 ao cubo", 27), ("raiz quadrada de 144", 12), ("raiz de 16 + 9", 13), ("raiz de (16+9)", 5), ("√81", 9), ("-2^2", -4), ("2^3^2", 512), ("2^-1", 0.5), ("5²", 25), ("square root of 49", 7), ("4 squared", 16)] { calculation(text, value) }
+if case .failure(let why) = NusyCalculator.evaluate("raiz de -4") { check(why == .negativeRoot, "negative root says so") } else { check(false, "negative root") }
+for text in ["2^10", "2 elevado a 10", "raiz quadrada de 144", "9 ao quadrado"] { check(NusyCommandIntent.parse(text) == .calculate(text), "power and root route to the calculator: " + text) }
+check(NusyCommandIntent.parse("quanto é 2 elevado a 10") == .calculate("2 elevado a 10"), "quanto é with a power")
+for text in ["10^400", "2^", "raiz", "√"] { if case .failure = NusyCalculator.evaluate(text) {} else { check(false, "reject " + text) } }
 for text in ["10 / 0", "0 / 0", "2 +", "apagar arquivos", "1; print(1)", "2 3", "2(3)", "(2+3", String(repeating: "(", count: 100) + "1" + String(repeating: ")", count: 100)] {
  if case .failure = NusyCalculator.evaluate(text) {} else { check(false, "reject " + text) }
 }

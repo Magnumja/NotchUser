@@ -28,6 +28,18 @@ enum NusyAgenda {
                     return (.init(icon: "bell.badge", title: shown, detail: when.map { L("agendaRemindAt", spoken($0)) } ?? L("agendaRemindKept"), ok: true), true)
                 } catch { return (.init(icon: "bell.badge", title: L("agendaFailed"), detail: nil, ok: false), false) }
             }
+        case .confirmRemind(let title, let when):
+            let question = L("agendaConfirmRemind", title + (when.map { " · " + spoken($0) } ?? ""))
+            return NotchCommand(title: L("agendaReminder"), icon: "bell.badge", answers: true) {
+                // After the question is on screen: nothing is made until the button is pressed.
+                DispatchQueue.main.async {
+                    guard NusyBubble.shared.isPresented, NusyBubble.shared.displayedText == question else { return }
+                    NusyBubble.shared.offer([
+                        NusyAction(kind: .confirm, title: L("agendaCreateReminder")) { CommandBar.shared.perform(command(for: .remind(title, when))) },
+                        NusyAction(kind: .cancel, title: L("actCancel")) { NusyBubble.shared.dismiss("button") }], wait: 15)
+                }
+                return .init(icon: "bell.badge", title: question, detail: nil, ok: true)
+            }
         case .event(let title, let when):
             return later(L("agendaEvent", title + " · " + spoken(when)), icon: "calendar.badge.plus", needs: .event) {
                 do {
@@ -170,6 +182,33 @@ enum NusyAgenda {
         let at = moment
         return await MainActor.run { (try? add(reminder: title, when: at)) != nil ? "Kept: \(title)" + (at.map { ", " + spoken($0) } ?? ", with no time") : "It couldn't be saved." }
     }
+
+    // MARK: The next event, in the notch
+
+    private static var watch: Timer?
+    private static var announced: [String: Date] = [:]
+    /// Once a minute: an event starting in the next ten minutes is shown once. Nothing is asked for, nothing kept.
+    static func watchNextEvent(_ show: @escaping (NotchState.Toast) -> Void) {
+        watch?.invalidate()
+        let t = Timer(timeInterval: 60, repeats: true) { _ in
+            guard Settings.shared.nextEventEnabled, allowed(.event), let e = nextEvent(at: Date()) else { return }
+            show(e)
+        }
+        t.tolerance = 15
+        RunLoop.main.add(t, forMode: .common)
+        watch = t
+    }
+    static func nextEvent(at now: Date) -> NotchState.Toast? {
+        announced = announced.filter { $0.value > now.addingTimeInterval(-3600) }
+        guard let e = events(now.addingTimeInterval(-60), now.addingTimeInterval(10.5 * 60))
+                .first(where: { !$0.isAllDay && $0.startDate > now.addingTimeInterval(-60) && announced[key($0)] == nil }) else { return nil }
+        announced[key(e)] = e.startDate
+        let minutes = Int((e.startDate.timeIntervalSince(now) / 60).rounded())
+        let at = DateFormatter.localizedString(from: e.startDate, dateStyle: .none, timeStyle: .short)
+        return .init(icon: "calendar", title: e.title ?? L("agendaRead"), detail: minutes >= 1 ? L("nextEventIn", minutes, at) : L("nextEventNow", at), ok: true)
+    }
+    /// A repeating event has one identifier for all its days: the start tells them apart.
+    private static func key(_ e: EKEvent) -> String { (e.eventIdentifier ?? e.title ?? "") + "@" + String(Int(e.startDate.timeIntervalSince1970)) }
 
     // MARK: Reading
 

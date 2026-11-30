@@ -7,6 +7,8 @@ enum NusyAgendaIntent: Equatable {
     /// "Todo dia", "toda segunda", "a cada 2 semanas".
     enum Repeat: Equatable { case days(Int), weeks(Int), months(Int), workdays }
     case remind(String, When?)
+    /// "Lembra de comprar pão": could be a question ("do you remember…?"), so it's asked before a reminder is made.
+    case confirmRemind(String, When?)
     case event(String, When)
     /// What's on, from one moment to another; `name` is the day as it was asked ("", for the next thing only).
     case agenda(from: Date, to: Date)
@@ -33,6 +35,13 @@ enum NusyAgendaIntent: Equatable {
         if matches(t, #"^(?:qual (?:e )?(?:o )?)?(?:meu )?proximo compromisso$|^(?:what's |whats )?my next (?:event|meeting|appointment)$|^(?:cual es )?mi proxima? (?:cita|evento)$"#) != nil { return .next }
         if let day = agendaDay(t) { return agenda(day, now, calendar) }
 
+        // "Lembra de comprar pão", "não me deixa esquecer de ligar pro João": a reminder, once confirmed. Only with
+        // something to do (a verb like "comprar"): "lembra de ontem?" is a question, and stays one.
+        if let m = matches(t, #"^(lembra|lembrar|lembre|nao (?:me )?deix[ae] (?:eu )?esquecer|remember) (?:de |to )([a-z]+(?:ar|er|ir|or)|buy|call|pay|send|take|bring|get|book|check)(?= |$)"#),
+           !text.hasSuffix("?"), !input.trimmingCharacters(in: .whitespaces).hasSuffix("?"),
+           case .remind(let title, let when)? = parse("me lembra de " + String(text.dropFirst(m[1].count + 4)), now: now, calendar: calendar) {
+            return .confirmRemind(title, when)
+        }
         // "Me lembra de…", "cria um lembrete para…", "me avisa em 10 minutos…"
         // "Amanhã às 9 me lembra da prova": when comes first.
         if let m = matches(t, #"^(.{2,50}?),?\s+(me (?:re)?lemb(?:ra|re|rar)|me (?:avisa|avise)|remind me)(?=\s|$)"#) {

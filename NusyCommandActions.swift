@@ -43,7 +43,7 @@ enum NusyCommandActions {
                 case .success(let value):
                     return .init(icon: "equal.circle", title: expression + " = " + NusyCalculator.formatted(value), detail: nil, ok: true)
                 case .failure(let reason):
-                    return .init(icon: "equal.circle", title: L(reason == .divisionByZero ? "mathZero" : "mathInvalid"), detail: L("mathHint"), ok: false)
+                    return .init(icon: "equal.circle", title: L(reason == .divisionByZero ? "mathZero" : reason == .negativeRoot ? "mathRoot" : "mathInvalid"), detail: L("mathHint"), ok: false)
                 }
             }
         case .help:

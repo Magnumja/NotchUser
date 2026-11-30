@@ -1,8 +1,8 @@
 import Foundation
 
-/// Four-operation arithmetic, evaluated as numbers and tokens, never as code or a web query.
+/// Arithmetic (the four operations, powers and square roots), evaluated as numbers and tokens, never as code or a web query.
 enum NusyCalculator {
-    enum Failure: Error { case invalid, divisionByZero, tooComplex, nonFinite }
+    enum Failure: Error { case invalid, divisionByZero, tooComplex, nonFinite, negativeRoot }
     private enum Token { case number(Double), symbol(Character) }
 
     static func evaluate(_ input: String) -> Result<Double, Failure> {
@@ -30,6 +30,13 @@ enum NusyCalculator {
     private static func tokenize(_ input: String) throws -> [Token] {
         var text = input.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
             .replacingOccurrences(of: "×", with: "*").replacingOccurrences(of: "÷", with: "/").replacingOccurrences(of: "−", with: "-")
+            .replacingOccurrences(of: "**", with: "^").replacingOccurrences(of: "²", with: "^2").replacingOccurrences(of: "³", with: "^3")
+        // Powers and roots, before "por", "de" and the spoken numbers are read.
+        for (pattern, symbol) in [(#"\b(?:elevad[oa] )?ao quadrado\b|\bsquared\b"#, " ^ 2 "), (#"\b(?:elevad[oa] )?ao cubo\b|\bcubed\b"#, " ^ 3 "),
+                                  (#"\belevad[oa] (?:a|ao|a potencia(?: de)?)\b|\bto the power of\b|\bto the\b"#, " ^ "),
+                                  (#"\b(?:a )?raiz quadrada(?: de)?\b|\b(?:a )?raiz(?: de)?\b|\bsquare root(?: of)?\b|\braiz cuadrada(?: de)?\b"#, " √ ")] {
+            text = text.replacingOccurrences(of: pattern, with: symbol, options: .regularExpression)
+        }
         text = text.replacingOccurrences(of: #"(?<=\d)\s*x\s*(?=[\d(])"#, with: " * ", options: .regularExpression)
         let phrases = [("por cento", "%"), ("multiplicado por", "*"), ("multiplicada por", "*"),
                        ("dividido por", "/"), ("dividida por", "/"), ("dividido", "/"),
@@ -64,7 +71,7 @@ enum NusyCalculator {
         while i < chars.count {
             let char = chars[i]
             if char.isWhitespace { i += 1; continue }
-            if "+-*/()%".contains(char) { tokens.append(.symbol(char)); i += 1 }
+            if "+-*/()%^√".contains(char) { tokens.append(.symbol(char)); i += 1 }
             else if char.isASCII && (char.isNumber || char == "." || char == ",") {
                 let start = i
                 while i < chars.count && chars[i].isASCII && (chars[i].isNumber || chars[i] == "." || chars[i] == ",") { i += 1 }
@@ -104,12 +111,27 @@ enum NusyCalculator {
                 } else { return value }
             }
         }
+        /// A sign, then a power: "-2^2" is -4, as on paper.
         mutating func atom(depth: Int) throws -> Double {
             guard depth < 16 else { throw Failure.tooComplex }
             if take("+") { return try atom(depth: depth + 1) }
             if take("-") { return -(try atom(depth: depth + 1)) }
+            let base = try primary(depth: depth)
+            // "2^3^2" is 2^9; the exponent may have its own sign ("2^-1").
+            guard take("^") else { return base }
+            let power = Foundation.pow(base, try atom(depth: depth + 1))
+            guard power.isFinite else { throw Failure.nonFinite }
+            return power
+        }
+        mutating func primary(depth: Int) throws -> Double {
+            guard depth < 16 else { throw Failure.tooComplex }
             var value: Double
-            if take("(") { value = try sum(depth: depth + 1); guard take(")") else { throw Failure.invalid } }
+            if take("√") {
+                let negative = take("-")
+                value = try primary(depth: depth + 1) * (negative ? -1 : 1)
+                guard value >= 0 else { throw Failure.negativeRoot }
+                value = value.squareRoot()
+            } else if take("(") { value = try sum(depth: depth + 1); guard take(")") else { throw Failure.invalid } }
             else {
                 guard index < tokens.count, case .number(let number) = tokens[index] else { throw Failure.invalid }
                 index += 1; value = number

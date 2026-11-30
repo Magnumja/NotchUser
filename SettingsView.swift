@@ -54,7 +54,7 @@ struct SettingsHit: Identifiable {
             .init(title: t("Previsão do tempo", "Weather forecast", "Pronóstico del tiempo"), pane: .nusy, tab: .services, words: "clima cidade"),
             .init(title: L("agentPrefs"), pane: .agents, words: "claude code codex agentes"), .init(title: L("terminalActivities"), pane: .agents, words: "terminal notch comando"),
             .init(title: L("addonLauncher"), pane: .addons, words: "atalhos apps sites"), .init(title: "Spotify", pane: .addons, words: "musica curtir like"), .init(title: L("addonCommand"), pane: .addons, words: "barra comando atalho teclado"),
-            .init(title: L("addonGestures"), pane: .addons, words: "gestos"), .init(title: L("addonBattery"), pane: .addons, words: "bateria"), .init(title: L("addonLyrics"), pane: .addons, words: "letra"), .init(title: L("addonMirror"), pane: .addons, words: "camera espelho"),
+            .init(title: L("addonGestures"), pane: .addons, words: "gestos"), .init(title: L("addonBattery"), pane: .addons, words: "bateria"), .init(title: L("addonLyrics"), pane: .addons, words: "letra"), .init(title: L("addonNextEvent"), pane: .addons, words: "compromisso agenda calendario evento reuniao"), .init(title: L("addonClipboard"), pane: .addons, words: "copiar colar area de transferencia clipboard historico"), .init(title: L("addonMirror"), pane: .addons, words: "camera espelho"),
             .init(title: L("permissions"), pane: .permissions, words: "permitir acesso microfone pastas lembretes agenda camera tela acessibilidade senha"),
         ]
     }

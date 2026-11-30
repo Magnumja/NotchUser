@@ -76,6 +76,10 @@ check(p("tenho reunião amanhã?") == .agenda(from:d("2026-11-26 00:00"),to:d("2
 check(p("qual meu próximo compromisso") == .next,"next")
 check(p("meus lembretes") == .reminders && p("quais são os meus lembretes") == .reminders && p("my reminders") == .reminders,"list")
 for s in ["você lembra do que eu falei?","lembra de ontem","marca isso como lido","o que tenho que saber sobre redes?","o que é agenda 2030","abre o calendário","me avisa quando terminar","agenda 2030 da ONU","vai chover amanhã?","timer 10 min","abre spotify","o que eu tenho","toca a agenda do samba","me chama de Ana","me lembra de ontem","me lembra o que é LFA","me avisa se chover amanhã","me lembra","lembrete","cria um lembrete","me lembra às 25h de algo","me lembra dia 31 de fevereiro de algo","me avisa","compromissos que importam na vida"] { none(s) }
+if case .confirmRemind(let t, nil)? = p("lembra de comprar pão") { check(t == "Comprar pão", "confirm title") } else { check(false, "lembra de comprar pão asks first") }
+if case .confirmRemind(let t, let w?)? = p("não me deixa esquecer de ligar pro João amanhã às 15h") { check(t == "Ligar pro João" && w.hasTime, "confirm with time") } else { check(false, "não me deixa esquecer") }
+if case .confirmRemind? = p("remember to call mom") {} else { check(false, "remember to") }
+for s in ["lembra de ontem", "lembra de quando a gente foi?", "lembra de comprar pão?", "você lembra de comprar pão", "lembra do João"] { check(p(s) == nil, "question stays a question: "+s) }
 func f(_ s:String)->NusyAgendaIntent? { NusyAgendaIntent.follow(s,now:now,calendar:c) }
 check(f("e amanhã?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:00")),"follow tomorrow")
 check(f("e na sexta?") == .agenda(from:d("2026-11-27 00:00"),to:d("2026-11-28 00:00")),"follow friday")
