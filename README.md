@@ -58,6 +58,7 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **Files and routines:** find, bring and tidy files; save several steps under a name and run them with "focus mode".
 - **It learns how you call it,** and you can teach it in five tries.
 - **Optional AI** for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own Anthropic, OpenAI or DeepSeek key.
+- **Your next event in the notch,** about 10 minutes before, and **recently copied** texts and links in the notch menu (off unless you turn it on, only in memory).
 - **New Settings,** all black with an aurora behind and living icons. The welcome, the command bar and the quick note have the same look.
 
 ## New in 1.10.1
@@ -208,6 +209,7 @@ Requires **macOS 14 Sonoma or later**, Apple Silicon or Intel.
 - Network requests: the Spotify cover art (from Spotify); once a day, the latest version number from GitHub, to tell you when an update is out (turn it off in **Settings → General**), and the new version itself from GitHub if you click to install it; and, only if you turn lyrics on and open them, the song's title, artist and length to [LRCLIB](https://lrclib.net), a free lyrics database.
 - Sites you add to the notch: their icon, fetched once from the site itself and kept on your Mac. Only when a site turns the app away (LinkedIn, Crunchyroll…) is just its name sent to Google's or DuckDuckGo's icon service.
 - Agents and activities stay on your Mac: they talk to the notch through local files. Connecting an agent only adds NotchUser's hooks to its settings, after a backup. Private mode keeps your prompts and the agents' answers out of the notch.
+- Recently copied (off unless you turn it on) keeps the last 10 texts and links only in memory, never on disk, and skips what password managers mark as secret. Your next event is read from macOS's Calendar on your Mac.
 - Spotify: only if you connect your own Spotify app in Settings → Add-ons, liking, shuffle and repeat go through Spotify's Web API, and only to Spotify's own hosts.
 - Nusy: listening for "Ei, Nusy" uses only on-device recognition, and no sound is ever recorded or sent. Only when you ask about the weather does the city's name go to [Open-Meteo](https://open-meteo.com). Reminders and events stay in macOS. The optional AI sends your request only to what you set up (Ollama on your Mac, or your own Anthropic, OpenAI or DeepSeek key, kept sealed to this Mac).
 - Text recognition runs on your Mac and the image is deleted right away. Every permission is asked only by the feature that needs it.
