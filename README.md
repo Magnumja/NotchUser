@@ -2,10 +2,10 @@
   <img src="Assets/logo.png" width="340" alt="NotchUser">
 </p>
 
-<h3 align="center">Your MacBook's notch, finally useful.</h3>
+<h3 align="center">Your MacBook's notch, finally useful. And now it talks back.</h3>
 
 <p align="center">
-  A Dynamic Island for your Mac: music, synced lyrics, a file shelf, and live activities for your builds and AI agents, right under the camera.<br>
+  A Dynamic Island for your Mac: music, synced lyrics, a file shelf, live activities for your builds and AI agents, and <b>Nusy</b>, a tiny assistant that lives under the camera.<br>
   Native, featherweight, free and open source. No account, no tracking, no subscription.
 </p>
 
@@ -42,17 +42,23 @@
 
 The notch is dead space in the middle of your menu bar. NotchUser turns it into the most useful spot on your screen, and it looks like Apple put it there.
 
+> **In ten seconds:** hover the notch and your music, your files and your AI agents are right there. Say "Ei, Nusy" and ask for a timer, the weather or a reminder. Leave, and it melts back into the bezel.
+
 - **Hover, and it opens.** Cover, progress and controls grow out of the notch and slip back in when you leave.
 - **Your AI agents report to it.** Claude Code, Codex and Copilot show what they're doing, you **approve their commands or answer their questions right in the notch**, and when they finish it opens with **what they did**.
 - **Your builds too.** `npm`, Xcode, `cargo`, `docker`, `git push`… show up on their own, with a check or a cross when they end.
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
 
-## New in 1.11
+## New in 1.11: meet Nusy
 
-**Meet Nusy.** The little creature with eyes in your notch now listens and helps. Say **"Ei, Nusy"** (or click it, or press ⌃⌥K twice) and ask: "open Spotify and play jazz", "timer 10 min", "will it rain tomorrow?", "remind me to call John at 3 pm", "what do I have today?". Then just "and tomorrow?". Listening for the name uses only on-device recognition. It's off until you turn it on in **Settings → Nusy**.
+**The little creature with eyes in your notch now listens and helps.** Say **"Ei, Nusy"**, click it, or hit ✦ in the open notch, and just ask:
 
-**Also:**
+> "open Spotify and play jazz" · "timer 10 min" · "will it rain tomorrow?" · "remind me to call John at 3 pm" · "what do I have today?" … "and tomorrow?"
+
+It answers in a bubble right under the notch, follows up without the name, and gets better at hearing *your* way of calling it. **Private by design:** listening for its name runs only on your Mac's own speech recognition, no sound is ever recorded or sent, and it stays off until you turn it on in **Settings → Nusy**.
+
+**Also in 1.11:**
 
 - **Weather, reminders and calendar,** in macOS's own Reminders and Calendar.
 - **Files and routines:** find, bring and tidy files; save several steps under a name and run them with "focus mode".
@@ -60,6 +66,7 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **Optional AI** for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own Anthropic, OpenAI or DeepSeek key.
 - **Your next event in the notch,** about 10 minutes before, and **recently copied** texts and links in the notch menu (off unless you turn it on, only in memory).
 - **New Settings,** all black with an aurora behind and living icons. The welcome, the command bar and the quick note have the same look.
+- **Calm by design.** A request from an agent never moves what you were about to click, dragging into the notch tells you exactly where the item lands, the cover's color stays behind the music, and "undo" keeps whatever it couldn't put back yet for another try.
 
 ## New in 1.10.1
 

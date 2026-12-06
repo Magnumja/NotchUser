@@ -2,10 +2,10 @@
   <img src="Assets/logo.png" width="340" alt="NotchUser">
 </p>
 
-<h3 align="center">O notch do seu MacBook, finalmente útil.</h3>
+<h3 align="center">O notch do seu MacBook, finalmente útil. E agora ele responde.</h3>
 
 <p align="center">
-  Uma Dynamic Island pro seu Mac: música, letras sincronizadas, uma prateleira de arquivos e atividades ao vivo dos seus builds e agentes de IA, logo abaixo da câmera.<br>
+  Uma Dynamic Island pro seu Mac: música, letras sincronizadas, uma prateleira de arquivos, atividades ao vivo dos seus builds e agentes de IA, e a <b>Nusy</b>, uma assistente pequenininha que mora embaixo da câmera.<br>
   Nativo, levíssimo, gratuito e de código aberto. Sem conta, sem rastreamento, sem assinatura.
 </p>
 
@@ -41,17 +41,23 @@
 
 O notch é um espaço morto no meio da barra de menus. O NotchUser transforma ele no lugar mais útil da tela, e parece que foi a Apple que colocou ali.
 
+> **Em dez segundos:** passe o mouse no notch e sua música, seus arquivos e seus agentes de IA estão ali. Diga "Ei, Nusy" e peça um timer, a previsão do tempo ou um lembrete. Saiu, e ele se dissolve de volta na borda da tela.
+
 - **Passou o mouse, abriu.** Capa, progresso e controles saem do notch e voltam pra dentro quando você sai.
 - **Seus agentes de IA falam com ele.** Claude Code, Codex e Copilot mostram o que estão fazendo, você **aprova comandos ou responde perguntas direto no notch**, e quando terminam ele abre com **o que eles fizeram**.
 - **Seus builds também.** `npm`, Xcode, `cargo`, `docker`, `git push`… aparecem sozinhos, com um ✓ ou um ✕ quando terminam.
 - **Uma prateleira pra tudo que está de passagem.** Solte arquivos, links ou texto nela e arraste pra onde precisar.
 - **Tão leve que dá pra esquecer.** Cerca de **0,1% de CPU e 30–50 MB** com música tocando. As animações rodam no Core Animation, dentro do macOS.
 
-## Novidades da 1.11
+## Novidades da 1.11: conheça a Nusy
 
-**Conheça a Nusy.** A criaturinha de olhos no seu notch agora ouve e ajuda. Diga **"Ei, Nusy"** (ou clique nela, ou aperte ⌃⌥K duas vezes) e peça: "abre o Spotify e toca jazz", "timer 10 min", "vai chover amanhã?", "me lembra de ligar pro João às 3 da tarde", "o que tenho hoje?". Depois é só "e amanhã?". A escuta pelo nome usa só o reconhecimento do próprio Mac. Vem desligada; ligue em **Ajustes → Nusy**.
+**A criaturinha de olhos no seu notch agora ouve e ajuda.** Diga **"Ei, Nusy"**, clique nela, ou toque no ✦ do notch aberto, e é só pedir:
 
-**Também:**
+> "abre o Spotify e toca jazz" · "timer 10 min" · "vai chover amanhã?" · "me lembra de ligar pro João às 3 da tarde" · "o que tenho hoje?" … "e amanhã?"
+
+Ela responde num balão logo abaixo do notch, continua a conversa sem precisar do nome e aprende o *seu* jeito de chamá-la. **Privada de verdade:** a escuta pelo nome usa só o reconhecimento de voz do próprio Mac, nenhum som é gravado ou enviado, e ela vem desligada até você ligar em **Ajustes → Nusy**.
+
+**Também na 1.11:**
 
 - **Previsão do tempo, lembretes e agenda,** nos Lembretes e no Calendário do próprio macOS.
 - **Arquivos e rotinas:** acha, traz e organiza arquivos; guarde vários passos com um nome e rode com "modo foco".
@@ -59,6 +65,7 @@ O notch é um espaço morto no meio da barra de menus. O NotchUser transforma el
 - **IA opcional** para o que ela não entende sozinha: o modelo da Apple no Mac, o Ollama, ou a sua chave da Anthropic, OpenAI ou DeepSeek.
 - **Seu próximo compromisso no notch,** uns 10 minutos antes, e os **copiados recentemente** no menu do notch (desligado até você ligar, só na memória).
 - **Ajustes novos,** todo preto com uma aurora ao fundo e ícones vivos. As boas-vindas, a barra de comando e a nota rápida ganharam o mesmo visual.
+- **Calmo por natureza.** Um pedido de agente nunca tira do lugar o que você ia clicar, arrastar pro notch diz exatamente onde o item vai cair, a cor da capa fica atrás da música, e o "desfaz" guarda o que ainda não conseguiu devolver para tentar de novo.
 
 ## Novidades da 1.10.1
 
