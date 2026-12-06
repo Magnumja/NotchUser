@@ -370,13 +370,17 @@ enum Strings {
         "nothingPlaying": ["en": "Nothing playing", "pt": "Nada tocando", "es": "No suena nada"],
         "dragHint": ["en": "Drag files, links or text here", "pt": "Arraste arquivos, links ou texto até aqui", "es": "Arrastra archivos, enlaces o texto aquí"],
         "dropHere": ["en": "Drop here to keep it", "pt": "Solte aqui pra guardar", "es": "Suelta aquí para guardarlo"],
-        "releaseNow": ["en": "Drop it", "pt": "Pode soltar", "es": "Suéltalo"],
         "alreadyOnShelf": ["en": "%ld already on the shelf", "pt": "%ld já na prateleira", "es": "%ld ya en el estante"],
         "clearShelf": ["en": "Clear shelf", "pt": "Limpar prateleira", "es": "Vaciar estante"],
         "removeSelected": ["en": "Remove the %ld selected", "pt": "Tirar os %ld selecionados", "es": "Quitar los %ld seleccionados"],
         "planProgress": ["en": "%ld of %ld", "pt": "%ld de %ld", "es": "%ld de %ld"],
         "seePlan": ["en": "See the plan", "pt": "Ver o plano", "es": "Ver el plan"],
         "dropShortcut": ["en": "Make a shortcut", "pt": "Criar atalho", "es": "Crear atajo"],
+        "shelfTarget": ["en": "Shelf", "pt": "Prateleira", "es": "Estante"],
+        "shelfIdle": ["en": "Files, links and text", "pt": "Arquivos, links e textos", "es": "Archivos, enlaces y textos"],
+        "dropOnShelf": ["en": "Drop on the shelf", "pt": "Soltar na prateleira", "es": "Soltar en el estante"],
+        "shortcutIdle": ["en": "Links and apps", "pt": "Links e apps", "es": "Enlaces y apps"],
+        "dropToShortcut": ["en": "Drop to make a shortcut", "pt": "Soltar para criar atalho", "es": "Soltar para crear atajo"],
         "shortcutRemoved": ["en": "Shortcut removed", "pt": "Atalho removido", "es": "Atajo eliminado"],
         "shortcutExists": ["en": "Already in your shortcuts", "pt": "Já está nos atalhos", "es": "Ya está en tus atajos"],
         "shortcutAdded": ["en": "Shortcut added", "pt": "Atalho adicionado", "es": "Atajo añadido"],
@@ -5441,6 +5445,8 @@ final class NotchState: ObservableObject {
         return 18 + 8 + lines * 19 + 12 + n * optionHeight + max(0, n - 1) * 6 + 10 + 22 + (media ? miniPlayerHeight : 0)
     }
     static let maxActivities = 3
+    /// "Make a shortcut" while something is carried in: room for "Drop to make a shortcut".
+    static let shortcutTargetWidth: CGFloat = 150
     static let mediaHeight: CGFloat = 124
     static let shelfHeight: CGFloat = 78
     /// On a page of its own there's room to see what each file is.
@@ -10255,62 +10261,80 @@ struct NotchView: View {
         }
     }
 
-    /// Shown alone while a file is being carried in, so the target is big and obvious.
-    private var dropZone: some View {
-        let on = ui.dropTargeted
-        return HStack(spacing: 10) {
-            Image(systemName: on ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
-                .font(.system(size: 20, weight: .semibold))
-                .symbolEffect(.bounce, value: on)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(on ? L("releaseNow") : L("dropHere")).font(.system(size: 13, weight: .semibold))
-                if !shelf.isEmpty {
-                    Text(L("alreadyOnShelf", shelf.items.count)).font(.system(size: 11)).opacity(0.6)
-                }
+    /// While something is carried in: one surface split in two, "Shelf" on the left and "Make a shortcut"
+    /// on the right (with shortcuts on). Both names stay up the whole time; the one under the item
+    /// lights up with a solid outline and a fill, and says what letting go does. The split is the
+    /// same line NotchDrop uses, anywhere in the notch, so what is lit is what happens.
+    private var dropSurface: some View {
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        return HStack(spacing: 0) {
+            DropTarget(on: ui.dropTargeted, symbol: "tray.and.arrow.down", title: L("shelfTarget"),
+                       idle: shelf.isEmpty ? L("shelfIdle") : L("alreadyOnShelf", shelf.items.count),
+                       active: L("dropOnShelf"), wide: true, reduce: reduce)
+            if settings.launcherEnabled {
+                Rectangle().fill(Color.white.opacity(0.16)).frame(width: 1).padding(.vertical, 14)
+                DropTarget(on: ui.launcherDropTargeted, symbol: "plus.app", title: L("dropShortcut"),
+                           idle: L("shortcutIdle"), active: L("dropToShortcut"), wide: false, reduce: reduce)
+                    .frame(width: NotchState.shortcutTargetWidth)
+                    .background(GeometryReader { g in
+                        Color.clear
+                            .onAppear { ui.shortcutZone = g.frame(in: .named("notchDrop")) }
+                            .onChange(of: g.frame(in: .named("notchDrop"))) { ui.shortcutZone = $0 }
+                            .onDisappear { ui.shortcutZone = .null }
+                    })
             }
         }
-        .foregroundColor(.white.opacity(on ? 1 : 0.65))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(on ? 0.16 : 0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(Color.white.opacity(on ? 0.7 : 0.3), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5])))
-        .scaleEffect(on ? 1.02 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
+        .padding(4)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+        .animation(reduce ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86), value: ui.dropTargeted)
+        .animation(reduce ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86), value: ui.launcherDropTargeted)
     }
 
-    /// Carrying a link or an app: a second target beside the shelf turns it into a shortcut.
-    private var shortcutDropZone: some View {
-        let on = ui.launcherDropTargeted
-        return VStack(spacing: 4) {
-            Image(systemName: on ? "plus.app.fill" : "plus.app")
-                .font(.system(size: 20, weight: .semibold))
-                .symbolEffect(.bounce, value: on)
-            Text(on ? L("releaseNow") : L("dropShortcut")).font(.system(size: 11.5, weight: .semibold)).multilineTextAlignment(.center)
+    /// One of the two destinations while something is carried in (see NotchView.dropSurface). Lit, it gets a
+/// solid white outline and a fill (never the accent, which may be nearly black) and says what letting go does.
+struct DropTarget: View {
+    var on: Bool
+    var symbol: String
+    var title: String
+    var idle: String
+    var active: String
+    var wide: Bool
+    var reduce: Bool
+    var body: some View {
+        let icon = Image(systemName: on ? symbol + ".fill" : symbol)
+            .font(.system(size: wide ? 20 : 18, weight: .semibold))
+            .symbolEffect(.bounce, value: reduce ? false : on)
+        let words = VStack(alignment: wide ? .leading : .center, spacing: 2) {
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(on ? active : idle).font(.system(size: 11, weight: on ? .semibold : .regular))
+                .opacity(on ? 0.95 : 0.6)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .foregroundColor(on ? .black : .white.opacity(0.7))
-        .frame(width: 128)
-        .frame(maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(on ? AnyShapeStyle(np.accent) : AnyShapeStyle(Color.white.opacity(0.05))))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .strokeBorder(Color.white.opacity(on ? 0 : 0.3), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5])))
-        .scaleEffect(on ? 1.03 : 1)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: on)
-        .background(GeometryReader { g in
-            Color.clear
-                .onAppear { ui.shortcutZone = g.frame(in: .named("notchDrop")) }
-                .onChange(of: g.frame(in: .named("notchDrop"))) { ui.shortcutZone = $0 }
-                .onDisappear { ui.shortcutZone = .null }
-        })
+        Group {
+            if wide { HStack(spacing: 10) { icon; words } }
+            else { VStack(spacing: 5) { icon; words }.multilineTextAlignment(.center) }
+        }
+        .foregroundColor(.white.opacity(on ? 1 : 0.62))
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.white.opacity(on ? 0.17 : 0)))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(on ? 0.9 : 0), lineWidth: 1.5))
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
+}
 
-    /// Where a carried item would land, followed as it moves: over "make a shortcut" it becomes one,
-/// anywhere else it goes on the shelf.
+/// Where a carried item would land, followed as it moves: right of the divider (top to bottom) it becomes
+/// a shortcut, left of it it goes on the shelf, exactly as dropSurface lights them.
 struct NotchDrop: DropDelegate {
     let ui: NotchState
     let shelf: Shelf
 
     private func overShortcut(_ info: DropInfo) -> Bool {
-        Settings.shared.launcherEnabled && !ui.shortcutZone.isNull && ui.shortcutZone.insetBy(dx: -6, dy: -6).contains(info.location)
+        // The divider's middle (half a point left of the target) splits the notch: right of it, top to bottom, is the shortcut.
+        Settings.shared.launcherEnabled && !ui.shortcutZone.isNull && info.location.x >= ui.shortcutZone.minX - 0.5
     }
     private func update(_ info: DropInfo) {
         let shortcut = overShortcut(info)
@@ -10337,10 +10361,7 @@ struct NotchDrop: DropDelegate {
     private var shelfSection: some View {
         Group {
             if ui.dragging {
-                HStack(spacing: 8) {
-                    dropZone
-                    if settings.launcherEnabled { shortcutDropZone }
-                }
+                dropSurface
             } else {
                 HStack(spacing: 4) {
                     ScrollView(.horizontal, showsIndicators: false) {
