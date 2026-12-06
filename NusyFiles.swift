@@ -384,9 +384,9 @@ enum NusyFiles {
             return .init(icon: icon, title: L(outcome == .busy ? "filesUndoBusy" : "filesUndoNothing"), detail: nil, ok: false)
         }
         var lines: [String] = []
-        if !u.pending.isEmpty { lines.append(L("filesUndoPending", u.pending.count)); lines += u.pending.prefix(4).map { "· " + short($0.from) } }
-        if !u.kept.isEmpty { lines.append(L("filesUndoKept", u.kept.count)); lines += u.kept.prefix(4).map { "· " + short($0) } }
-        if !u.missing.isEmpty { lines.append(L("filesUndoMissing", u.missing.count)) }
+        if !u.pending.isEmpty { lines.append((u.pending.count == 1 ? L("filesUndoPending1") : L("filesUndoPending", u.pending.count))); lines += u.pending.prefix(4).map { "· " + short($0.from) } }
+        if !u.kept.isEmpty { lines.append((u.kept.count == 1 ? L("filesUndoKept1") : L("filesUndoKept", u.kept.count))); lines += u.kept.prefix(4).map { "· " + short($0) } }
+        if !u.missing.isEmpty { lines.append((u.missing.count == 1 ? L("filesUndoMissing1") : L("filesUndoMissing", u.missing.count))) }
         if !u.finished { lines.append(L("filesUndoAgain")) }
         let detail = lines.isEmpty ? nil : lines.joined(separator: "\n")
         if j.moves.isEmpty { return .init(icon: icon, title: L("filesUncreated", u.removed.count, j.made.count), detail: detail, ok: !u.removed.isEmpty) }
