@@ -43,6 +43,13 @@ motion = src.find('static var incomingMotion')
 check(motion >= 0 and 'accessibilityDisplayShouldReduceMotion' in src[motion:motion + 300], 'Reduce Motion: the cards only fade')
 check('.announcementRequested' in src, 'VoiceOver hears who asks and what')
 
+# The cover's light only where the music is: whole pane alone, behind the player when shared, none elsewhere.
+light = re.search(r'private var coverLightTop: CGFloat\? \{(.*?)\n    \}', src, re.S)
+check(light is not None and 'ui.currentPage == .main ? 0 : nil' in light.group(1), 'cover light: none on the shelf or agents page')
+check(light is not None and 'NotchState.activityHeight' in light.group(1), 'cover light: starts below the agents rows')
+check('let top = coverLightTop, let art = np.artwork' in src, 'album layer follows coverLightTop')
+check('tint: coverLightTop == 0 ? np.accent : NotchInk.candle' in src, 'pane tinted by the cover only when the music is alone')
+
 for key in ['newRequest', 'answerWhenReady', 'answerIt', 'agentWants', 'agentAsks']:
     line = re.search(r'"%s": \[(.*?)\],' % key, src)
     check(line is not None and all('"%s":' % lang in line.group(1) for lang in ['en', 'pt', 'es']), 'copy in en/pt/es: ' + key)

@@ -9676,19 +9676,27 @@ struct NotchView: View {
                     LinearGradient(colors: [.black, NotchInk.ember], startPoint: .top, endPoint: .bottom)
                 } else {
                     // With no cover to take a color from, candlelight instead of gray.
-                    PanelMaterial(glass: glass, tint: ui.showMedia ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
+                    // The cover tints the whole pane only when the music has it alone; sharing it (or out of view),
+                    // candlelight, steady through track changes, and the cover's light stays behind the player.
+                    PanelMaterial(glass: glass, tint: coverLightTop == 0 ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
                     Color.black.opacity(glass ? 0.26 : 0.3)
                     LinearGradient(colors: [.clear, NotchInk.candle.opacity(ui.showMedia ? 0.03 : 0.06)], startPoint: .center, endPoint: .bottom)
                 }
                 if settings.backdrop == .aurora, !plain {
                     Aurora(color: np.accent).opacity(0.6).transition(.opacity)
                 }
-                if settings.backdrop == .album, ui.showMedia, !plain, let art = np.artwork {
+                if settings.backdrop == .album, !plain, let top = coverLightTop, let art = np.artwork {
                     Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: open.width, height: total)
                         .blur(radius: 50)
                         .saturation(glass ? 1.5 : 1)
                         .opacity(glass ? 0.55 : 0.4)
+                        // Sharing the panel, the light starts behind the player and is gone before the agents' rows.
+                        .mask(LinearGradient(stops: [
+                            .init(color: .clear, location: max(0, top - 4) / total),
+                            .init(color: .black, location: min(total, top + 28) / total),
+                        ], startPoint: .top, endPoint: .bottom))
+                        .transition(.opacity)
                 }
                 if ui.lyricsMode && settings.lyricsEnabled && ui.showMedia && ui.question == nil {
                     LinearGradient(colors: [.clear, np.accent.opacity(0.5)], startPoint: .top, endPoint: .bottom)
@@ -10265,6 +10273,20 @@ struct NotchView: View {
     /// on the right (with shortcuts on). Both names stay up the whole time; the one under the item
     /// lights up with a solid outline and a fill, and says what letting go does. The split is the
     /// same line NotchDrop uses, anywhere in the notch, so what is lit is what happens.
+    /// Where the cover's light may be, from this height down; nil where the music isn't in view.
+    /// Alone, the music colors the whole panel. Below agents' rows (or Foco), the light starts behind the
+    /// player, so a command stays on graphite. On the shelf's or agents' own page, under a question, a
+    /// result or a plan, there is none: that backdrop doesn't change when the track does.
+    private var coverLightTop: CGFloat? {
+        guard ui.showMedia, ui.toast == nil, ui.question == nil, ui.result == nil, ui.plan == nil, !ui.mirrorOn else { return nil }
+        if ui.paged { return ui.currentPage == .main ? 0 : nil }
+        guard ui.activityRows > 0 || ui.showFocus else { return 0 }
+        var y = ui.notchH + NotchState.topPad
+        if ui.activityRows > 0 { y += NotchState.activityHeight * CGFloat(ui.activityRows) + NotchState.separator }
+        if ui.showFocus { y += NotchState.focusHeight + NotchState.separator }
+        return y
+    }
+
     private var dropSurface: some View {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         return HStack(spacing: 0) {
