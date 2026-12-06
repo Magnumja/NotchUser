@@ -106,15 +106,12 @@ enum NusyFiles {
     private static var pending: NusyTidy.Plan?
     /// Good matches that stayed behind last time, for "traz o outro".
     private static var leftOut: [Found] = []
-    private struct Journal: Codable { let moves: [NusyOrganizer.Move]; let made: [String]; let date: Date }
-    /// The last ten things done, newest last: each "desfaz" takes one back.
-    private static var journals: [Journal] {
-        get {
-            guard let d = UserDefaults.standard.data(forKey: "nusyTidyUndo"), let all = try? JSONDecoder().decode([Journal].self, from: d) else { return [] }
-            return all.filter { Date().timeIntervalSince($0.date) < 7 * 86400 }
-        }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(Array(newValue.suffix(10))), forKey: "nusyTidyUndo") }
-    }
+    /// The last ten things done, newest last: each "desfaz" takes one back, or what was left of it.
+    /// Saved as it always was (moves, made, date), so the history from before still reads.
+    static let ledger = NusyTidy.Ledger(load: {
+        guard let d = UserDefaults.standard.data(forKey: "nusyTidyUndo"), let all = try? JSONDecoder().decode([NusyTidy.Record].self, from: d) else { return [] }
+        return all.filter { Date().timeIntervalSince($0.date) < 7 * 86400 }
+    }, save: { UserDefaults.standard.set(try? JSONEncoder().encode($0), forKey: "nusyTidyUndo") })
     /// "Cancela": a plan that was waiting to be confirmed.
     static func forgetPending() { pending = nil }
     private static var ready: NusyTidy.Plan? { pending.flatMap { Date().timeIntervalSince($0.made) < NusyOrganizer.validFor ? $0 : nil } }
@@ -122,7 +119,7 @@ enum NusyFiles {
     static func applies(_ intent: NusyFileIntent) -> Bool {
         switch intent {
         case .confirm: return ready != nil
-        case .undo: return !journals.isEmpty
+        case .undo: return !ledger.isEmpty
         case .others: return !leftOut.isEmpty
         default: return true
         }
@@ -193,7 +190,7 @@ enum NusyFiles {
             guard let entries = try? NusyOrganizer.read(folder) else { return (nil, .failed("filesOrganizeDenied", from)) }
             // In bulk, what has just arrived is left alone; asked for by its name, it's what was meant (never while still arriving).
             let named = !what.isEmpty && !match.isOnlyKind
-            sources = entries.filter { NusyOrganizer.movable($0, among: entries, now: named ? .distantFuture : Date()) }.map(\.name).filter { n in
+            sources = NusyOrganizer.movable(entries, now: named ? .distantFuture : Date()).map(\.name).filter { n in
                 let ext = (n as NSString).pathExtension.lowercased(), kinds = match.only.union(match.prefer)
                 if what.isEmpty { return true }
                 return match.isOnlyKind ? kinds.contains(ext) : match.score(n) >= 6
@@ -332,7 +329,7 @@ enum NusyFiles {
         if let plan = ready, Date().timeIntervalSince(plan.made) < 4 {
             NusyBubble.shared.offer([NusyAction(kind: .confirm, title: L("actConfirm"), run: press(.confirm)),
                                      NusyAction(kind: .cancel, title: L("actCancel")) { pending = nil; NusyBubble.shared.dismiss("button") }], wait: 30)
-        } else if undo, !journals.isEmpty {
+        } else if undo, !ledger.isEmpty {
             NusyBubble.shared.offer([NusyAction(kind: .undo, title: L("actUndo"), run: press(.undo))], wait: 10)
         }
     }
@@ -377,8 +374,25 @@ enum NusyFiles {
     /// Off the main thread. Kept for "desfaz" from here, even if the bubble was closed meanwhile.
     private static func carryOut(_ plan: NusyTidy.Plan) -> (done: [NusyOrganizer.Move], made: [String], failed: Int) {
         let r = NusyTidy.run(plan, home: home)
-        if !r.done.isEmpty || !r.made.isEmpty { DispatchQueue.main.async { journals.append(Journal(moves: r.done, made: r.made, date: Date())) } }
+        if !r.done.isEmpty || !r.made.isEmpty { ledger.append(.init(moves: r.done, made: r.made, date: Date())) }
         return r
+    }
+    /// What came back and what is still waiting, and why.
+    static func undoReport(_ outcome: NusyTidy.Ledger.Outcome) -> NotchState.Toast {
+        let icon = "arrow.uturn.backward"
+        guard case .done(let j, let u) = outcome else {
+            return .init(icon: icon, title: L(outcome == .busy ? "filesUndoBusy" : "filesUndoNothing"), detail: nil, ok: false)
+        }
+        var lines: [String] = []
+        if !u.pending.isEmpty { lines.append(L("filesUndoPending", u.pending.count)); lines += u.pending.prefix(4).map { "· " + short($0.from) } }
+        if !u.kept.isEmpty { lines.append(L("filesUndoKept", u.kept.count)); lines += u.kept.prefix(4).map { "· " + short($0) } }
+        if !u.missing.isEmpty { lines.append(L("filesUndoMissing", u.missing.count)) }
+        if !u.finished { lines.append(L("filesUndoAgain")) }
+        let detail = lines.isEmpty ? nil : lines.joined(separator: "\n")
+        if j.moves.isEmpty { return .init(icon: icon, title: L("filesUncreated", u.removed.count, j.made.count), detail: detail, ok: !u.removed.isEmpty) }
+        // macOS may keep apps from taking things out of the Trash: there, "Put Back" does it.
+        if u.restored.isEmpty, j.moves.first?.to.contains("/.Trash") == true { return .init(icon: "trash", title: L("filesTrashBack"), detail: detail, ok: false) }
+        return .init(icon: icon, title: L("filesUndone", u.restored.count, j.moves.count), detail: detail, ok: !u.restored.isEmpty)
     }
     private static func shown(_ path: String) -> String { FileManager.default.displayName(atPath: path) }
 
@@ -421,18 +435,14 @@ enum NusyFiles {
                              detail: (result.failed > 0 ? L("filesOrganizeLeft", result.failed) + "\n" : "") + L("filesOrganizeUndoHint"), ok: true)
             } starts: { pending = nil }
         case .undo:
-            let j = journals.last
-            var back = 0
+            // What it works on is chosen when it starts, not when it was asked: a second quick "desfaz"
+            // waits its turn on the same queue and takes what the first one left. The record is settled
+            // there too, so closing the bubble meanwhile loses nothing.
+            var outcome = NusyTidy.Ledger.Outcome.nothing
             return deferred(L("filesUndo"), icon: "arrow.uturn.backward", starting: L("filesUndoing")) {
-                if let j { back = NusyTidy.undo(j.moves, made: j.made) }
+                outcome = ledger.undoLatest()
                 return []
-            } finish: { _ in
-                let gone = (j?.made ?? []).filter { !FileManager.default.fileExists(atPath: $0) }.count
-                if j?.moves.isEmpty == true { return .init(icon: "arrow.uturn.backward", title: L("filesUncreated", gone, j?.made.count ?? 0), detail: nil, ok: gone > 0) }
-                // macOS may keep apps from taking things out of the Trash: there, "Put Back" does it.
-                if back == 0, j?.moves.first?.to.contains("/.Trash") == true { return .init(icon: "trash", title: L("filesTrashBack"), detail: nil, ok: false) }
-                return .init(icon: "arrow.uturn.backward", title: L("filesUndone", back, j?.moves.count ?? 0), detail: nil, ok: back > 0)
-            } starts: { journals = Array(journals.dropLast()) }
+            } finish: { _ in undoReport(outcome) }
         case .duplicates(let place):
             return previewing(L("filesDuplicates", place), icon: "doc.on.doc", starting: L("filesLooking", place)) { prepareDuplicates(place) }
                 heading: { L("filesDuplicatesPlan", $0.trash.count, bytes($0.bytes), $0.title) } nothing: { L("filesDuplicatesNone", $0.title) }

@@ -58,18 +58,20 @@ final class NusySimpleWake {
     func start() {
         wanted = true
         guard !running else { return }
-        SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
-                guard status == .authorized else { NusyBubble.shared.show(L("voiceNoSpeech"), linger: 4); return }
-                AVCaptureDevice.requestAccess(for: .audio) { ok in
-                    DispatchQueue.main.async {
-                        guard ok else { NusyBubble.shared.show(L("voiceNoMic"), linger: 4); return }
-                        self.begin()
-                    }
-                }
-            }
-        }
+        // Asked again while macOS is still asking: the attempt in flight carries it.
+        permissions.start()
     }
+
+    /// Each answer from macOS belongs to the "ligar" that asked for it: one turned off (or off and on
+    /// again) meanwhile asks nothing more, says no "no", and never starts the microphone.
+    private lazy var permissions: NusyWakePermissions = {
+        let p = NusyWakePermissions(asker: .init(
+            speech: { done in SFSpeechRecognizer.requestAuthorization { s in DispatchQueue.main.async { done(s == .authorized) } } },
+            microphone: { done in AVCaptureDevice.requestAccess(for: .audio) { ok in DispatchQueue.main.async { done(ok) } } }))
+        p.onRefused = { why in NusyBubble.shared.show(L(why == .speech ? "voiceNoSpeech" : "voiceNoMic"), linger: 4) }
+        p.onGranted = { [weak self] in self?.begin() }
+        return p
+    }()
 
     private var wanted = false          // stop() may come while macOS is still asking for permission
     private var restart: DispatchWorkItem?
@@ -134,6 +136,8 @@ final class NusySimpleWake {
 
     func stop() {
         wanted = false
+        // Off, or suspended (sleep, lock, the command bar's microphone): late answers are dropped.
+        permissions.invalidate()
         restart?.cancel(); restart = nil
         failures = 0
         halt()

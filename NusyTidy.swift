@@ -97,11 +97,82 @@ enum NusyTidy {
         return to?.path ?? ""
     }
     /// Back where each one was, if that place is still free. Folders it made go too, only if empty.
-    static func undo(_ moves: [NusyOrganizer.Move], made: [String]) -> Int {
+    @discardableResult
+    static func undo(_ moves: [NusyOrganizer.Move], made: [String]) -> Int { restore(moves, made: made).restored.count }
+
+    /// What one "desfaz" did, item by item: what came back, and what is still waiting (its old place
+    /// taken, or a folder of ours that still holds someone's file), ready for another try.
+    struct Undone: Equatable {
+        var restored: [NusyOrganizer.Move] = []
+        var pending: [NusyOrganizer.Move] = []
+        /// Gone from where it was put (moved or deleted by someone since): nothing left to bring back.
+        var missing: [NusyOrganizer.Move] = []
+        var removed: [String] = []
+        var kept: [String] = []
+        var finished: Bool { pending.isEmpty && kept.isEmpty }
+    }
+    static func restore(_ moves: [NusyOrganizer.Move], made: [String]) -> Undone {
         let fm = FileManager.default
-        let back = moves.reversed().filter { (try? fm.moveItem(atPath: $0.to, toPath: $0.from)) != nil }.count
-        made.reversed().forEach { rmdir($0) }
-        return back
+        var u = Undone()
+        func exists(_ p: String) -> Bool { (try? fm.attributesOfItem(atPath: p)) != nil }   // a link counts, even a broken one
+        for m in moves.reversed() {
+            if !exists(m.to) { u.missing.append(m); continue }
+            // moveItem never replaces: a taken place makes it fail, and the other file stays as it is.
+            if (try? fm.moveItem(atPath: m.to, toPath: m.from)) != nil { u.restored.append(m) } else { u.pending.append(m) }
+        }
+        for d in made.reversed() {
+            if !exists(d) { u.removed.append(d); continue }
+            if rmdir(d) == 0 { u.removed.append(d) } else { u.kept.append(d) }
+        }
+        u.restored.reverse(); u.pending.reverse(); u.missing.reverse(); u.removed.reverse(); u.kept.reverse()
+        return u
+    }
+
+    /// One thing done, as kept for "desfaz". The same fields the history was always saved with.
+    struct Record: Codable, Equatable { let moves: [NusyOrganizer.Move]; let made: [String]; let date: Date }
+
+    /// The history of what can be undone, newest last. Taking one back is claimed first, so two quick
+    /// "desfaz" never work on the same thing at once, and the record is settled when the work ends,
+    /// whether or not anyone is still looking: what came back leaves it, what didn't stays for next time.
+    final class Ledger {
+        enum Outcome: Equatable { case nothing, busy, done(Record, Undone) }
+        private let load: () -> [Record]
+        private let save: ([Record]) -> Void
+        private let lock = NSLock()
+        private var busy: Date?
+        static let keep = 10
+        init(load: @escaping () -> [Record], save: @escaping ([Record]) -> Void) { self.load = load; self.save = save }
+
+        var records: [Record] { lock.lock(); defer { lock.unlock() }; return load() }
+        var isEmpty: Bool { records.isEmpty }
+        func append(_ r: Record) {
+            lock.lock(); defer { lock.unlock() }
+            save(Array((load() + [r]).suffix(Self.keep)))
+        }
+        /// The newest one, unless one is being taken back right now.
+        private func claim() -> Outcome {
+            lock.lock(); defer { lock.unlock() }
+            if busy != nil { return .busy }
+            guard let last = load().last else { return .nothing }
+            busy = last.date
+            return .done(last, Undone())
+        }
+        private func settle(_ r: Record, _ u: Undone) {
+            lock.lock(); defer { lock.unlock() }
+            busy = nil
+            var all = load()
+            guard let i = all.firstIndex(where: { $0.date == r.date }) else { return }
+            if u.finished { all.remove(at: i) } else { all[i] = Record(moves: u.pending, made: u.kept, date: r.date) }
+            save(all)
+        }
+        /// Claim, put back, settle: what "desfaz" does, off the main thread.
+        func undoLatest(_ restore: ([NusyOrganizer.Move], [String]) -> Undone = { NusyTidy.restore($0, made: $1) }) -> Outcome {
+            let claimed = claim()
+            guard case .done(let r, _) = claimed else { return claimed }
+            let u = restore(r.moves, r.made)
+            settle(r, u)
+            return .done(r, u)
+        }
     }
 
     // MARK: Ways of grouping
@@ -150,7 +221,7 @@ enum NusyTidy {
     static func organize(_ folder: String, _ entries: [NusyOrganizer.Entry], by: [Group], language: String, now: Date = Date()) -> Plan {
         let by = by.isEmpty ? [.kind] : Array(by.prefix(2))
         // Which ones are movable at all is the organizer's own rule (nothing hidden, arriving, linked or just changed).
-        let movable = entries.filter { e in NusyOrganizer.movable(e, among: entries, now: now) }
+        let movable = NusyOrganizer.movable(entries, now: now)
         let subject = by.contains(.subject) ? subjects(movable.map(\.name)) : [:]
         var plan = Plan(), count: [String: Int] = [:]
         plan.title = folder; plan.made = now

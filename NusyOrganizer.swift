@@ -42,13 +42,36 @@ enum NusyOrganizer {
         return names.contains { marks.contains($0) || $0.hasSuffix(".xcodeproj") || $0.hasSuffix(".xcworkspace") || $0.hasSuffix(".sln") }
     }
 
+    /// What a download still in progress ends with: "video.mp4.part", "foto.jpg.crdownload".
+    static let arrivingExtensions = ["crdownload", "download", "part", "partial", "opdownload"]
+
+    /// The names still arriving in one folder, lowercased: "video.mp4" while "video.mp4.part" is there.
+    /// Worked out once per folder, so each file is a lookup instead of another pass over all the others.
+    static func arriving(in entries: [Entry]) -> Set<String> {
+        var names = Set<String>()
+        for o in entries {
+            let lower = o.name.lowercased()
+            for ext in arrivingExtensions where lower.hasSuffix("." + ext) {
+                names.insert(String(lower.dropLast(ext.count + 1)))
+            }
+        }
+        return names
+    }
+
     /// Loose files only: no folders, links, hidden files, or ones still arriving or just changed.
-    static func movable(_ e: Entry, among entries: [Entry], now: Date) -> Bool {
+    static func movable(_ e: Entry, arriving: Set<String>, now: Date) -> Bool {
         guard e.isFile, !e.name.hasPrefix("."), now.timeIntervalSince(e.modified) > 120 else { return false }
-        // "video.mp4" while "video.mp4.part" is there is still arriving.
-        let arriving = ["crdownload", "download", "part", "partial", "opdownload"]
-        if arriving.contains((e.name as NSString).pathExtension.lowercased()) { return false }
-        return !entries.contains { o in arriving.contains { o.name.lowercased() == e.name.lowercased() + "." + $0 } }
+        if arrivingExtensions.contains((e.name as NSString).pathExtension.lowercased()) { return false }
+        return !arriving.contains(e.name.lowercased())
+    }
+    /// One file on its own; for many, take `arriving(in:)` once and pass it.
+    static func movable(_ e: Entry, among entries: [Entry], now: Date) -> Bool {
+        movable(e, arriving: arriving(in: entries), now: now)
+    }
+    /// The ones that may move, the folder read once.
+    static func movable(_ entries: [Entry], now: Date) -> [Entry] {
+        let index = arriving(in: entries)
+        return entries.filter { movable($0, arriving: index, now: now) }
     }
 
     static func read(_ folder: String) throws -> [Entry] {
