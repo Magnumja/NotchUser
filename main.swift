@@ -5375,6 +5375,8 @@ final class NotchState: ObservableObject {
         var ok: Bool
         /// 0...1, drawn as a small bar on the right (the battery).
         var level: Double? = nil
+        /// A notice that isn't a success or a problem (a calendar event) takes its own color instead.
+        var tint: Color? = nil
     }
     @Published var toast: Toast?
     /// The button in the open notch that opens the right-click menu.
@@ -9471,10 +9473,13 @@ struct ShelfItem: View {
 
     var body: some View {
         VStack(spacing: 3) {
+            // A file's picture is laid out at its real size, so it stays sharp on the bigger tabbed shelf;
+            // the drawn ones (link, text) only grow.
+            let side: CGFloat = big ? 60 : 40
             preview
-                .frame(width: 40, height: 40)
-                .scaleEffect(big ? 1.5 : 1)
-                .frame(width: big ? 60 : 40, height: big ? 60 : 40)
+                .frame(width: entry.kind == .file ? side : 40, height: entry.kind == .file ? side : 40)
+                .scaleEffect(big && entry.kind != .file ? 1.5 : 1)
+                .frame(width: side, height: side)
                 .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
             Text(entry.title)
                 .font(.system(size: big ? 11 : 10, weight: .medium))
@@ -10394,11 +10399,12 @@ struct NotchDrop: DropDelegate {
 
     private func toastSection(_ t: NotchState.Toast) -> some View {
         HStack(spacing: 12) {
+            let color = t.tint ?? (t.ok ? .green : .orange)
             Image(systemName: t.icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(t.ok ? .green : .orange)
+                .foregroundColor(color)
                 .frame(width: 34, height: 34)
-                .background(Circle().fill((t.ok ? Color.green : .orange).opacity(0.16)))
+                .background(Circle().fill(color.opacity(0.16)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.title).font(.system(size: 13.5, weight: .semibold)).foregroundColor(.white)
                 if let detail = t.detail {

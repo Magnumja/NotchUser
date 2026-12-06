@@ -1,5 +1,6 @@
 import AppKit
 import EventKit
+import SwiftUI
 
 /// Reminders and the calendar, with macOS's own store. What's in them is read here, shown in the bubble and
 /// goes nowhere else: never into a conversation with a model.
@@ -205,7 +206,8 @@ enum NusyAgenda {
         announced[key(e)] = e.startDate
         let minutes = Int((e.startDate.timeIntervalSince(now) / 60).rounded())
         let at = DateFormatter.localizedString(from: e.startDate, dateStyle: .none, timeStyle: .short)
-        return .init(icon: "calendar", title: e.title ?? L("agendaRead"), detail: minutes >= 1 ? L("nextEventIn", minutes, at) : L("nextEventNow", at), ok: true)
+        return .init(icon: "calendar", title: e.title ?? L("agendaRead"), detail: minutes >= 1 ? L("nextEventIn", minutes, at) : L("nextEventNow", at), ok: true,
+                     tint: e.calendar?.color.map { Color(nsColor: $0) })
     }
     /// A repeating event has one identifier for all its days: the start tells them apart.
     private static func key(_ e: EKEvent) -> String { (e.eventIdentifier ?? e.title ?? "") + "@" + String(Int(e.startDate.timeIntervalSince1970)) }
