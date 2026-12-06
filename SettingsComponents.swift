@@ -34,7 +34,7 @@ struct SettingsSwitch: View {
                 .contentShape(Rectangle().inset(by: -6))
         }
         .buttonStyle(.plain)
-        .opacity(enabled ? 1 : 0.4)
+        .opacity(enabled ? 1 : 0.55)
         .animation(still ? nil : .spring(response: 0.26, dampingFraction: 0.8), value: isOn)
     }
 }
@@ -80,7 +80,7 @@ struct SettingsPillStyle: ButtonStyle {
                 .background(Capsule(style: .continuous).fill(primary ? SettingsInk.accent.opacity(hover.value ? 0.26 : 0.16) : Color.white.opacity(hover.value ? 0.16 : 0.1)))
                 .contentShape(Capsule())
                 .scaleEffect(configuration.isPressed ? 0.96 : 1)
-                .opacity(enabled ? 1 : 0.4)
+                .opacity(enabled ? 1 : 0.55)
                 .onHover { hover.value = $0 }
                 .animation(.easeOut(duration: 0.12), value: hover.value)
                 .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
@@ -218,7 +218,8 @@ struct SettingsTabs<T: Hashable & Identifiable>: View {
         .animation(SettingsMotion.on ? .spring(response: 0.32, dampingFraction: 0.8) : nil, value: selection)
         .background(Capsule(style: .continuous).fill(Color.white.opacity(0.075)))
         .background(Capsule(style: .continuous).fill(Color.black.opacity(0.55)))
-        .opacity(enabled ? 1 : 0.4)
+        // macOS already dims the labels of disabled buttons; a second fade made them unreadable.
+        .opacity(enabled ? 1 : 0.85)
     }
 }
 

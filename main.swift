@@ -418,7 +418,7 @@ enum Strings {
                              "es": "Escribe o di lo que quieras: “abre spotify”, “timer 10 min”, “siguiente”, “nota llamar a Juan”. ⌃⌥K dos veces para hablar."],
         "nusyOn": ["en": "Nusy, the little one in the notch", "pt": "Nusy, o pequeno do notch", "es": "Nusy, el pequeño del notch"],
         "nusyHint": ["en": "Two eyes that live beside the camera: they blink, glance around, follow your cursor a little and rest when you're away. Nusy steps aside for music, timers and agents.",
-                     "pt": "Dois olhos que moram ao lado da câmera: piscam, olham em volta, acompanham um pouco o cursor e descansam quando você se afasta. O Nusy dá lugar à música, aos timers e aos agentes.",
+                     "pt": "Dois olhos que moram ao lado da câmera: piscam, olham em volta, acompanham um pouco o cursor e descansam quando você se afasta. A Nusy dá lugar à música, aos timers e aos agentes.",
                      "es": "Dos ojos que viven junto a la cámara: parpadean, miran alrededor, siguen un poco el cursor y descansan cuando te alejas. Nusy deja sitio a la música, los temporizadores y los agentes."],
         "nusyWake": ["en": "Listen for “Ei, Nusy”", "pt": "Ouvir quando chamo “Ei, Nusy”", "es": "Escuchar cuando digo “Ei, Nusy”"],
         "hearState_off": ["en": "Listening off", "pt": "Escuta desligada", "es": "Escucha desactivada"],
@@ -747,11 +747,11 @@ enum Strings {
         "wakeNoDevice": ["en": "Listening for “Ei, Nusy” needs speech on this Mac for your language (System Settings → Keyboard → Dictation).",
                          "pt": "Ouvir “Ei, Nusy” precisa do reconhecimento de fala no Mac para o seu idioma (Ajustes do Sistema → Teclado → Ditado).",
                          "es": "Escuchar “Ei, Nusy” necesita el reconocimiento de voz en el Mac para tu idioma (Ajustes del Sistema → Teclado → Dictado)."],
-        "nusyShow": ["en": "Show Nusy", "pt": "Mostrar o Nusy", "es": "Mostrar a Nusy"],
+        "nusyShow": ["en": "Show Nusy", "pt": "Mostrar a Nusy", "es": "Mostrar a Nusy"],
         "nusyPlace": ["en": "Where", "pt": "Onde", "es": "Dónde"],
         "nplace.notch": ["en": "In the notch", "pt": "No notch", "es": "En el notch"],
         "nplace.floating": ["en": "Anywhere on screen", "pt": "Solto na tela", "es": "Libre en la pantalla"],
-        "nusyClick": ["en": "Click Nusy to give a command", "pt": "Clicar no Nusy para dar um comando", "es": "Clic en Nusy para dar una orden"],
+        "nusyClick": ["en": "Click Nusy to give a command", "pt": "Clicar na Nusy para dar um comando", "es": "Clic en Nusy para dar una orden"],
         "nusyClickHelp": ["en": "Click to give a command", "pt": "Clique para dar um comando", "es": "Haz clic para dar una orden"],
         "nusyFloatHelp": ["en": "Drag to move · click to give a command", "pt": "Arraste para mover · clique para dar um comando", "es": "Arrastra para mover · haz clic para dar una orden"],
         "nusyFloatHint": ["en": "A small pill above your windows: drag it anywhere, it remembers where.", "pt": "Uma pilulazinha por cima das janelas: arraste para onde quiser, ela lembra o lugar.", "es": "Una pastillita sobre tus ventanas: arrástrala a donde quieras, recuerda el sitio."],
@@ -9039,10 +9039,13 @@ enum NotchMenu {
                 sub.addItem(item(L("menuCopiedClear"), "trash") { ClipboardHistory.shared.clear() })
             })
         }
-        if Activities.current?.items.contains(where: { $0.hasPlan && $0.state == .running }) == true {
-            m.addItem(item(L("seePlan"), "list.bullet") {
+        if let running = Activities.current?.items.first(where: { $0.hasPlan && $0.state == .running }) {
+            let plan = item(L("seePlan"), "list.bullet") {
                 if let url = URL(string: "notchuser://plan") { NSWorkspace.shared.open(url) }
-            })
+            }
+            // Whose plan and how far along, like the other rows that carry a second line.
+            if #available(macOS 14.4, *) { plan.subtitle = running.title + " · \(running.stepsDone)/\(running.steps?.count ?? 0)" }
+            m.addItem(plan)
         }
         m.addItem(.separator())
 
