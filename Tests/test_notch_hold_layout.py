@@ -44,11 +44,21 @@ check(motion >= 0 and 'accessibilityDisplayShouldReduceMotion' in src[motion:mot
 check('.announcementRequested' in src, 'VoiceOver hears who asks and what')
 
 # The cover's light only where the music is: whole pane alone, behind the player when shared, none elsewhere.
-light = re.search(r'private var coverLightTop: CGFloat\? \{(.*?)\n    \}', src, re.S)
-check(light is not None and 'ui.currentPage == .main ? 0 : nil' in light.group(1), 'cover light: none on the shelf or agents page')
-check(light is not None and 'NotchState.activityHeight' in light.group(1), 'cover light: starts below the agents rows')
-check('let top = coverLightTop, let art = np.artwork' in src, 'album layer follows coverLightTop')
-check('tint: coverLightTop == 0 ? np.accent : NotchInk.candle' in src, 'pane tinted by the cover only when the music is alone')
+light = re.search(r'private var coverLight: \(top: CGFloat, bottom: CGFloat\)\? \{(.*?)\n    \}', src, re.S)
+body = light.group(1) if light else ''
+check("ui.currentPage == .main ? (0, total - incoming) : nil" in body, 'cover light: none on the shelf or agents page')
+check('NotchState.activityHeight' in body, 'cover light: starts below the agents rows')
+check('ui.showShelf || ui.showLauncher' in body and 'NotchState.mediaHeight' in body, 'cover light: ends before the shelf and shortcuts')
+check('let light = coverLight, let art = np.artwork' in src and '.mask(coverMask(light, total: total))' in src, 'album layer cut to the player')
+check('tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.candle' in src, 'pane tinted by the cover only when the music is alone')
+check('if ui.lyricsMode && settings.lyricsEnabled, let light = coverLight {' in src, 'lyrics glow only where the player is in view')
+
+# Readable everywhere: the active chip's ink by luminance; no sliding text under Reduce Motion.
+chip = src[src.find('struct QuickChip'):src.find('final class DragSourceView')]
+check('darkTint ? .white : .black' in chip and '0.2126' in chip, 'active chip ink follows its fill')
+marquee = src[src.find('struct Marquee'):src.find('struct PanelMaterial')]
+check('!reduce && (hover.value || self.rolling)' in marquee, 'Marquee still under Reduce Motion')
+check('accessibilityDisplayShouldReduceMotion {' in src[src.find('struct ActivityRow'):src.find('struct Surface<')], 'long command does not roll under Reduce Motion')
 
 for key in ['newRequest', 'answerWhenReady', 'answerIt', 'agentWants', 'agentAsks']:
     line = re.search(r'"%s": \[(.*?)\],' % key, src)

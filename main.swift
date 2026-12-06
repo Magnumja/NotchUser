@@ -8546,8 +8546,10 @@ struct ActivityRow: View {
                 Group {
                     if item.state == .running {
                         TimelineView(MinuteSchedule(start: item.started ?? Date())) { ctx in Text(item.subtitle(at: ctx.date)) }
-                    } else if item.state == .waiting, hovering.value, (item.question?.count ?? 0) > 60 {
-                        // A long command: under the mouse it rolls by, so all of it can be read.
+                    } else if item.state == .waiting, hovering.value, (item.question?.count ?? 0) > 60,
+                              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                        // A long command: under the mouse it rolls by, so all of it can be read. With Reduce
+                        // Motion it stays on two lines, all of it in the row's tooltip.
                         Marquee(text: item.question ?? "", font: .system(size: 11.5, design: .monospaced), color: .white.opacity(0.9),
                                 height: 28, rolling: true)
                     } else {
@@ -8650,9 +8652,11 @@ struct Marquee: View {
     @StateObject private var textWidth = Box<CGFloat>(0)
 
     var body: some View {
+        // Reduce Motion: it never slides; cut, with all of it in the tooltip, read standing still.
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         GeometryReader { g in
             let overflow = max(0, textWidth.value - g.size.width)
-            let rolling = (hover.value || self.rolling) && overflow > 0
+            let rolling = !reduce && (hover.value || self.rolling) && overflow > 0
             ZStack(alignment: .leading) {
                 // Measures the full text once; never shown.
                 Text(text).font(font).fixedSize().hidden()
@@ -8668,10 +8672,19 @@ struct Marquee: View {
             .frame(width: g.size.width, height: height, alignment: .leading)
             .clipped()
             .onPreferenceChange(WidthKey.self) { textWidth.value = $0 }
+            .modifier(FullTextHelp(text: text, on: reduce && overflow > 0))
         }
         .frame(height: height)
         .contentShape(Rectangle())
         .onHover { hover.value = $0 }
+    }
+
+    private struct FullTextHelp: ViewModifier {
+        var text: String
+        var on: Bool
+        @ViewBuilder func body(content: Content) -> some View {
+            if on { content.help(text) } else { content }
+        }
     }
 
     private struct WidthKey: PreferenceKey {
@@ -9408,16 +9421,25 @@ struct QuickChip: View {
     var action: () -> Void
     @StateObject private var hover = Box(false)
 
+    /// The ink goes by how light the fill is (WCAG relative luminance): black on light accents, white on dark ones.
+    private var darkTint: Bool {
+        guard let c = NSColor(tint).usingColorSpace(.sRGB) else { return false }
+        func lin(_ v: CGFloat) -> CGFloat { v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(c.redComponent) + 0.7152 * lin(c.greenComponent) + 0.0722 * lin(c.blueComponent) < 0.179
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
                 if let title { Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1) }
             }
-            .foregroundColor(on ? .black : .white.opacity(hover.value ? 0.95 : 0.75))
+            .foregroundColor(on ? (darkTint ? .white : .black) : .white.opacity(hover.value ? 0.95 : 0.75))
             .padding(.horizontal, title == nil ? 0 : 10)
             .frame(minWidth: 30, minHeight: 26)
             .background(Capsule().fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color.white.opacity(hover.value ? 0.16 : 0.09))))
+            // A dark accent (black, navy) vanishes into the panel: an outline keeps "on" visible.
+            .overlay(Capsule().strokeBorder(Color.white.opacity(on && darkTint ? 0.7 : 0), lineWidth: 1.2))
             .contentShape(Capsule())
         }
         .buttonStyle(PressStyle(hover: hover.value))
@@ -9678,28 +9700,31 @@ struct NotchView: View {
                     // With no cover to take a color from, candlelight instead of gray.
                     // The cover tints the whole pane only when the music has it alone; sharing it (or out of view),
                     // candlelight, steady through track changes, and the cover's light stays behind the player.
-                    PanelMaterial(glass: glass, tint: coverLightTop == 0 ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
+                    PanelMaterial(glass: glass, tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
                     Color.black.opacity(glass ? 0.26 : 0.3)
                     LinearGradient(colors: [.clear, NotchInk.candle.opacity(ui.showMedia ? 0.03 : 0.06)], startPoint: .center, endPoint: .bottom)
                 }
                 if settings.backdrop == .aurora, !plain {
                     Aurora(color: np.accent).opacity(0.6).transition(.opacity)
                 }
-                if settings.backdrop == .album, !plain, let top = coverLightTop, let art = np.artwork {
+                if settings.backdrop == .album, !plain, let light = coverLight, let art = np.artwork {
                     Image(nsImage: art).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: open.width, height: total)
                         .blur(radius: 50)
                         .saturation(glass ? 1.5 : 1)
                         .opacity(glass ? 0.55 : 0.4)
-                        // Sharing the panel, the light starts behind the player and is gone before the agents' rows.
-                        .mask(LinearGradient(stops: [
-                            .init(color: .clear, location: max(0, top - 4) / total),
-                            .init(color: .black, location: min(total, top + 28) / total),
-                        ], startPoint: .top, endPoint: .bottom))
+                        // Sharing the panel, the light stays behind the player: gone before the agents' rows,
+                        // the shelf or the shortcuts.
+                        .mask(coverMask(light, total: total))
                         .transition(.opacity)
                 }
-                if ui.lyricsMode && settings.lyricsEnabled && ui.showMedia && ui.question == nil {
+                // The lyrics' glow goes with the lyrics: only where the player (that shows them) is in view.
+                if ui.lyricsMode && settings.lyricsEnabled, let light = coverLight {
                     LinearGradient(colors: [.clear, np.accent.opacity(0.5)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: light.bottom - light.top)
+                        .padding(.top, light.top)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .mask(coverMask(light, total: total))
                         .transition(.opacity)
                 }
                 if style == .elevated {
@@ -10277,14 +10302,32 @@ struct NotchView: View {
     /// Alone, the music colors the whole panel. Below agents' rows (or Foco), the light starts behind the
     /// player, so a command stays on graphite. On the shelf's or agents' own page, under a question, a
     /// result or a plan, there is none: that backdrop doesn't change when the track does.
-    private var coverLightTop: CGFloat? {
+    /// Its bottom too: the shelf, the shortcuts or a new request below the player stay out of it.
+    private var coverLight: (top: CGFloat, bottom: CGFloat)? {
         guard ui.showMedia, ui.toast == nil, ui.question == nil, ui.result == nil, ui.plan == nil, !ui.mirrorOn else { return nil }
-        if ui.paged { return ui.currentPage == .main ? 0 : nil }
-        guard ui.activityRows > 0 || ui.showFocus else { return 0 }
+        let total = ui.expandedSize.height
+        let incoming = ui.incoming.isEmpty ? 0 : ui.incomingExtra + NotchState.bottomPad
+        if ui.paged { return ui.currentPage == .main ? (0, total - incoming) : nil }
         var y = ui.notchH + NotchState.topPad
         if ui.activityRows > 0 { y += NotchState.activityHeight * CGFloat(ui.activityRows) + NotchState.separator }
         if ui.showFocus { y += NotchState.focusHeight + NotchState.separator }
-        return y
+        let above = ui.activityRows > 0 || ui.showFocus
+        let below = ui.showShelf || ui.showLauncher || incoming > 0
+        return (above ? y : 0, below ? y + NotchState.mediaHeight : total)
+    }
+
+    /// The cover's light and the lyrics' glow, cut to the player's bounds (a soft edge where something else begins).
+    private func coverMask(_ light: (top: CGFloat, bottom: CGFloat), total: CGFloat) -> LinearGradient {
+        var stops: [Gradient.Stop] = []
+        if light.top > 0 {
+            stops += [.init(color: .clear, location: max(0, light.top - 4) / total),
+                      .init(color: .black, location: min(total, light.top + 28) / total)]
+        } else { stops.append(.init(color: .black, location: 0)) }
+        if light.bottom < total {
+            stops += [.init(color: .black, location: max(0, light.bottom - 28) / total),
+                      .init(color: .clear, location: min(total, light.bottom + 4) / total)]
+        } else { stops.append(.init(color: .black, location: 1)) }
+        return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 
     private var dropSurface: some View {
