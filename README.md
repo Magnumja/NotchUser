@@ -38,6 +38,42 @@
 
 ---
 
+## Meet Nusy, the assistant that lives in your notch
+
+**New in 1.11.** The little creature with eyes in your notch now listens and gets things done. No window to open, no app to switch to: say **"Ei, Nusy"**, click it, or hit ✦ in the open notch, and ask the way you'd ask a friend.
+
+> 🗣 "open Spotify and play jazz" · "timer 10 min" · "will it rain tomorrow?" … "and on Saturday?"
+>
+> 🗣 "remind me to call John at 3 pm" · "what do I have today?" · "tidy my Downloads" … "undo"
+
+The answer shows up in a bubble right under the camera, then gets out of your way.
+
+| Ask Nusy to… | What happens |
+| --- | --- |
+| 🎵 **Play, pause, skip, open apps** | Spotify, Music and your apps, without touching the mouse |
+| ⏱ **Start a timer** | It counts down in the closed notch and chimes when it's up |
+| 🌦 **Check the weather** | Today, tomorrow, the weekend, for your city or any other |
+| 📅 **Remind you, plan your day** | Reminders and events go straight into macOS's own Reminders and Calendar |
+| 📂 **Find, bring and tidy files** | It shows what it will move before moving it, and **"undo" puts everything back**, keeping anything it couldn't return yet for another try |
+| 🔁 **Run your routines** | Save several steps under one name ("focus mode") and run them with a word |
+| 🧠 **Handle the rest** | Optional AI for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own key |
+
+**Why Nusy feels different:**
+
+- **It follows the conversation.** "And tomorrow?" works without saying its name again.
+- **It learns *your* way of calling it,** and you can teach it in five tries.
+- **It never talks over you.** Answers are quiet, in a bubble, never out loud.
+- **Private by design.** Listening for its name runs only on your Mac's own speech recognition. No sound is ever recorded or sent, and it stays **off until you turn it on** in **Settings → Nusy**.
+
+## What sets NotchUser apart
+
+- 🤖 **Approve your AI agents from the notch.** Claude Code, Codex and Copilot ask, you allow, deny or answer right there, with risky commands in red and buttons that wake up only after a moment so a stray click can't allow anything.
+- 🗣 **A voice assistant that never leaves your Mac.** Nusy hears its name on-device, answers in silence, and does real work: reminders, calendar, files, routines.
+- ↩️ **An undo that doesn't give up.** Tidy a folder, change your mind, and everything goes back. If a spot is taken, it keeps that move for the next "undo" instead of losing it.
+- 🎯 **Nothing jumps under your cursor.** A new request never moves what you were about to click, and dragging into the notch names exactly where the item will land.
+- 🪶 **Featherweight.** About 0.1% CPU and 30–50 MB with music playing, because the animations run inside macOS.
+- 🔓 **Free, open source, no account.** Every line is in this repository.
+
 ## Why NotchUser
 
 The notch is dead space in the middle of your menu bar. NotchUser turns it into the most useful spot on your screen, and it looks like Apple put it there.
@@ -50,23 +86,14 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
 
-## New in 1.11: meet Nusy
+## Also new in 1.11
 
-**The little creature with eyes in your notch now listens and helps.** Say **"Ei, Nusy"**, click it, or hit ✦ in the open notch, and just ask:
+Besides [Nusy](#meet-nusy-the-assistant-that-lives-in-your-notch):
 
-> "open Spotify and play jazz" · "timer 10 min" · "will it rain tomorrow?" · "remind me to call John at 3 pm" · "what do I have today?" … "and tomorrow?"
-
-It answers in a bubble right under the notch, follows up without the name, and gets better at hearing *your* way of calling it. **Private by design:** listening for its name runs only on your Mac's own speech recognition, no sound is ever recorded or sent, and it stays off until you turn it on in **Settings → Nusy**.
-
-**Also in 1.11:**
-
-- **Weather, reminders and calendar,** in macOS's own Reminders and Calendar.
-- **Files and routines:** find, bring and tidy files; save several steps under a name and run them with "focus mode".
-- **It learns how you call it,** and you can teach it in five tries.
-- **Optional AI** for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own Anthropic, OpenAI or DeepSeek key.
 - **Your next event in the notch,** about 10 minutes before, and **recently copied** texts and links in the notch menu (off unless you turn it on, only in memory).
 - **New Settings,** all black with an aurora behind and living icons. The welcome, the command bar and the quick note have the same look.
-- **Calm by design.** A request from an agent never moves what you were about to click, dragging into the notch tells you exactly where the item lands, the cover's color stays behind the music, and "undo" keeps whatever it couldn't put back yet for another try.
+- **✦ opens Nusy from the open notch:** the notch closes and the typing bubble grows out of it.
+- **Calm by design.** A request from an agent never moves what you were about to click, dragging into the notch tells you exactly where the item lands, and the cover's color stays behind the music.
 
 ## New in 1.10.1
 

@@ -37,6 +37,42 @@
 
 ---
 
+## Conheça a Nusy, a assistente que mora no seu notch
+
+**Novidade da 1.11.** A criaturinha de olhos no seu notch agora ouve e resolve. Sem janela pra abrir, sem trocar de app: diga **"Ei, Nusy"**, clique nela, ou toque no ✦ do notch aberto, e peça do jeito que você pediria pra um amigo.
+
+> 🗣 "abre o Spotify e toca jazz" · "timer 10 min" · "vai chover amanhã?" … "e no sábado?"
+>
+> 🗣 "me lembra de ligar pro João às 3 da tarde" · "o que tenho hoje?" · "organiza meus Downloads" … "desfaz"
+
+A resposta aparece num balão logo abaixo da câmera, e depois sai do caminho.
+
+| Peça pra Nusy… | O que acontece |
+| --- | --- |
+| 🎵 **Tocar, pausar, pular, abrir apps** | Spotify, Music e seus apps, sem encostar no mouse |
+| ⏱ **Começar um timer** | A contagem aparece no notch fechado e toca um aviso no fim |
+| 🌦 **Ver a previsão do tempo** | Hoje, amanhã, o fim de semana, na sua cidade ou em qualquer outra |
+| 📅 **Lembrar você, montar seu dia** | Lembretes e eventos vão direto pros Lembretes e o Calendário do próprio macOS |
+| 📂 **Achar, trazer e organizar arquivos** | Ela mostra o que vai mover antes de mover, e **"desfaz" devolve tudo**, guardando o que ainda não deu pra devolver para tentar de novo |
+| 🔁 **Rodar suas rotinas** | Guarde vários passos com um nome ("modo foco") e rode com uma palavra |
+| 🧠 **Cuidar do resto** | IA opcional pro que ela não entende sozinha: o modelo da Apple no Mac, o Ollama, ou a sua chave |
+
+**Por que a Nusy é diferente:**
+
+- **Ela acompanha a conversa.** "E amanhã?" funciona sem chamar o nome de novo.
+- **Ela aprende o *seu* jeito de chamá-la,** e dá pra ensinar em cinco tentativas.
+- **Ela nunca fala por cima de você.** As respostas são silenciosas, num balão, nunca em voz alta.
+- **Privada de verdade.** A escuta pelo nome usa só o reconhecimento de voz do próprio Mac. Nenhum som é gravado ou enviado, e ela vem **desligada até você ligar** em **Ajustes → Nusy**.
+
+## O que faz o NotchUser diferente
+
+- 🤖 **Aprove seus agentes de IA no notch.** Claude Code, Codex e Copilot pedem, e você permite, nega ou responde ali mesmo, com comandos arriscados em vermelho e botões que só acordam depois de um instante, pra um clique sem querer não liberar nada.
+- 🗣 **Uma assistente de voz que nunca sai do seu Mac.** A Nusy ouve o nome no próprio Mac, responde em silêncio e faz trabalho de verdade: lembretes, agenda, arquivos, rotinas.
+- ↩️ **Um desfazer que não desiste.** Organize uma pasta, mude de ideia, e tudo volta. Se um lugar estiver ocupado, ele guarda aquele item pro próximo "desfaz" em vez de perder.
+- 🎯 **Nada pula embaixo do seu cursor.** Um pedido novo nunca tira do lugar o que você ia clicar, e arrastar pro notch diz exatamente onde o item vai cair.
+- 🪶 **Levíssimo.** Cerca de 0,1% de CPU e 30–50 MB com música tocando, porque as animações rodam dentro do macOS.
+- 🔓 **Grátis, código aberto, sem conta.** Cada linha está neste repositório.
+
 ## Por que o NotchUser
 
 O notch é um espaço morto no meio da barra de menus. O NotchUser transforma ele no lugar mais útil da tela, e parece que foi a Apple que colocou ali.
@@ -49,23 +85,14 @@ O notch é um espaço morto no meio da barra de menus. O NotchUser transforma el
 - **Uma prateleira pra tudo que está de passagem.** Solte arquivos, links ou texto nela e arraste pra onde precisar.
 - **Tão leve que dá pra esquecer.** Cerca de **0,1% de CPU e 30–50 MB** com música tocando. As animações rodam no Core Animation, dentro do macOS.
 
-## Novidades da 1.11: conheça a Nusy
+## Também novo na 1.11
 
-**A criaturinha de olhos no seu notch agora ouve e ajuda.** Diga **"Ei, Nusy"**, clique nela, ou toque no ✦ do notch aberto, e é só pedir:
+Além da [Nusy](#conheça-a-nusy-a-assistente-que-mora-no-seu-notch):
 
-> "abre o Spotify e toca jazz" · "timer 10 min" · "vai chover amanhã?" · "me lembra de ligar pro João às 3 da tarde" · "o que tenho hoje?" … "e amanhã?"
-
-Ela responde num balão logo abaixo do notch, continua a conversa sem precisar do nome e aprende o *seu* jeito de chamá-la. **Privada de verdade:** a escuta pelo nome usa só o reconhecimento de voz do próprio Mac, nenhum som é gravado ou enviado, e ela vem desligada até você ligar em **Ajustes → Nusy**.
-
-**Também na 1.11:**
-
-- **Previsão do tempo, lembretes e agenda,** nos Lembretes e no Calendário do próprio macOS.
-- **Arquivos e rotinas:** acha, traz e organiza arquivos; guarde vários passos com um nome e rode com "modo foco".
-- **Aprende como você chama,** e dá para ensinar em cinco tentativas.
-- **IA opcional** para o que ela não entende sozinha: o modelo da Apple no Mac, o Ollama, ou a sua chave da Anthropic, OpenAI ou DeepSeek.
 - **Seu próximo compromisso no notch,** uns 10 minutos antes, e os **copiados recentemente** no menu do notch (desligado até você ligar, só na memória).
 - **Ajustes novos,** todo preto com uma aurora ao fundo e ícones vivos. As boas-vindas, a barra de comando e a nota rápida ganharam o mesmo visual.
-- **Calmo por natureza.** Um pedido de agente nunca tira do lugar o que você ia clicar, arrastar pro notch diz exatamente onde o item vai cair, a cor da capa fica atrás da música, e o "desfaz" guarda o que ainda não conseguiu devolver para tentar de novo.
+- **O ✦ abre a Nusy com o notch aberto:** o notch fecha e o balão de digitação cresce a partir dele.
+- **Calmo por natureza.** Um pedido de agente nunca tira do lugar o que você ia clicar, arrastar pro notch diz exatamente onde o item vai cair, e a cor da capa fica atrás da música.
 
 ## Novidades da 1.10.1
 
