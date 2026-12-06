@@ -912,6 +912,11 @@ enum Strings {
         "duckForAgents": ["en": "Lower the music while an agent waits for you", "pt": "Abaixar a música enquanto um agente espera sua resposta", "es": "Bajar la música mientras un agente espera tu respuesta"],
         "privateAgents": ["en": "Private mode: don't show prompts and answers in the notch", "pt": "Modo privado: não mostrar pedidos e respostas no notch", "es": "Modo privado: no mostrar peticiones y respuestas en el notch"],
         "approveKeys": ["en": "⌃⌥↩ allows · ⌃⌥⌫ denies", "pt": "⌃⌥↩ permite · ⌃⌥⌫ nega", "es": "⌃⌥↩ permite · ⌃⌥⌫ deniega"],
+        "newRequest": ["en": "New request", "pt": "Pedido novo", "es": "Solicitud nueva"],
+        "answerWhenReady": ["en": "answer when you’re ready", "pt": "responda quando quiser", "es": "responde cuando quieras"],
+        "answerIt": ["en": "Answer", "pt": "Responder", "es": "Responder"],
+        "agentWants": ["en": "%@ asks for permission: %@", "pt": "%@ pede permissão: %@", "es": "%@ pide permiso: %@"],
+        "agentAsks": ["en": "%@ asks: %@", "pt": "%@ pergunta: %@", "es": "%@ pregunta: %@"],
         "alwaysAllow": ["en": "Always allow exactly this command in this folder", "pt": "Sempre permitir exatamente este comando nesta pasta", "es": "Permitir siempre exactamente este comando en esta carpeta"],
         "alwaysAllowed": ["en": "Always allowed", "pt": "Sempre permitidos", "es": "Siempre permitidos"],
         "remove": ["en": "Remove", "pt": "Remover", "es": "Quitar"],
@@ -5336,6 +5341,18 @@ final class NotchState: ObservableObject {
     }
     @Published var showFocus = false
     @Published var activityRows = 0      // live activities listed at the top
+    /// While the pointer is in the open notch nothing moves under it: the activities listed when it
+    /// came in keep their places (in that order), no page or card takes over, and a request that
+    /// arrives meanwhile waits in `incoming`, below everything. Let go when the notch closes.
+    @Published var held: [String]?
+    @Published var incoming: [Activity] = []
+    /// The requests already up when the pointer came in (or opened from a card since): those may show in place.
+    var heldAsked: Set<String> = []
+    static func askKey(_ a: Activity) -> String { a.id + "\u{1}" + (a.question ?? "") }
+    static let incomingHeader: CGFloat = 22
+    static let incomingCard: CGFloat = activityHeight + 10
+    /// The cards below the rest, header included; they grow the notch downward only.
+    var incomingExtra: CGFloat { incoming.isEmpty ? 0 : Self.incomingHeader + Self.incomingCard * CGFloat(incoming.count) }
     @Published var question: Activity?   // an agent's multiple-choice question takes over the notch
     @Published var result: Activity?     // an agent finished: what it did, shown on its own
     @Published var plan: Activity?       // a running agent's to-do list, opened with a click on its row
@@ -5531,18 +5548,20 @@ final class NotchState: ObservableObject {
     var expandedSize: CGSize {
         if mirrorOn { return CGSize(width: Self.width, height: notchH + chrome + Self.mirrorHeight) }
         if let toast { return CGSize(width: Self.toastWidth(toast, notch: notchW), height: notchH + chrome + Self.toastHeight) }
-        if let q = question { return CGSize(width: Self.width, height: notchH + chrome + Self.questionHeight(q, media: showMedia)) }
-        if let r = result { return CGSize(width: Self.width, height: notchH + chrome + Self.resultHeight(r)) }
-        if let p = plan { return CGSize(width: Self.width, height: notchH + chrome + Self.planHeight(p)) }
-        if paged { return CGSize(width: Self.width, height: notchH + chrome + pagedHeight + Self.tabsHeight) }
+        let below = incomingExtra
+        if let q = question { return CGSize(width: Self.width, height: notchH + chrome + Self.questionHeight(q, media: showMedia) + below) }
+        if let r = result { return CGSize(width: Self.width, height: notchH + chrome + Self.resultHeight(r) + below) }
+        if let p = plan { return CGSize(width: Self.width, height: notchH + chrome + Self.planHeight(p) + below) }
+        if paged { return CGSize(width: Self.width, height: notchH + chrome + pagedHeight + Self.tabsHeight + below) }
         var sections = stackedSections
         if sections.isEmpty { sections.append(Self.emptyHeight) }
         let h = notchH + chrome + sections.reduce(0, +) + Self.separator * CGFloat(sections.count - 1)
-        return CGSize(width: Self.width, height: h)
+        return CGSize(width: Self.width, height: h + below)
     }
     var maxExpandedHeight: CGFloat {
         notchH + chrome + max(Self.mirrorHeight, Self.activityHeight * CGFloat(Self.maxActivities)
             + Self.focusHeight + Self.mediaHeight + Self.shelfHeight + Self.launcherBigTileRow + 6 + Self.launcherButtonRow + Self.separator * 4)
+            + Self.incomingHeader + Self.incomingCard * 2
     }
     static let maxExpandedWidth: CGFloat = 560
 
@@ -8509,6 +8528,8 @@ struct ActivityRow: View {
     @StateObject private var hovering = Box(false)
     /// Opens the agent's plan (a running agent that keeps one).
     var onPlan: ((Activity) -> Void)?
+    /// Opens a question to pick from in full (a row can't hold its options).
+    var onChoice: ((Activity) -> Void)? = nil
     private var showsPlan: Bool { onPlan != nil && item.state == .running && item.hasPlan }
     var body: some View {
         HStack(spacing: 12) {
@@ -8537,14 +8558,18 @@ struct ActivityRow: View {
             Spacer(minLength: 8)
             if item.state == .waiting {
                 HStack(spacing: 6) {
+                    if item.isChoice, let onChoice {
+                        Button(L("answerIt")) { onChoice(item) }.buttonStyle(ActivityButtonStyle(primary: true))
+                    } else {
                     if item.trustable {
                         ControlButton(symbol: "checkmark.seal", size: 12, color: .white.opacity(0.6), box: 24) { activities.answer(item, "always") }
                             .help(L("alwaysAllow"))
                     }
                     Button(L("deny")) { activities.answer(item, "deny") }.buttonStyle(ActivityButtonStyle(primary: false))
                     Button(L("allow")) { activities.answer(item, "allow") }.buttonStyle(ActivityButtonStyle(primary: true))
+                    }
                 }
-                .help(L("approveKeys"))
+                .help(item.isChoice && onChoice != nil ? item.question ?? "" : L("approveKeys"))
                 .disabled(!armed.value)
                 .opacity(armed.value ? 1 : 0.45)
                 .task(id: item.question) {
@@ -10451,6 +10476,11 @@ struct NotchDrop: DropDelegate {
                 VStack(spacing: 0) { regularSections }
                     .transition(.modifier(active: SoftSwap(amount: 1), identity: SoftSwap(amount: 0)))
             }
+            if !ui.incoming.isEmpty && !ui.mirrorOn && ui.toast == nil {
+                incomingSection
+                    .transition(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                                ? .opacity : .opacity.combined(with: .offset(y: -10)))
+            }
         }
         .animation(.spring(response: 0.55, dampingFraction: 0.86), value: ui.question.map { $0.id + ($0.question ?? "") })
         .padding(.top, ui.notchH + NotchState.topPad)
@@ -10544,8 +10574,44 @@ struct NotchDrop: DropDelegate {
         return Rise(delay: p.contentDelay + p.stagger * Double(shown), enabled: p.stagger > 0)
     }
 
+    /// Requests that came in while the pointer was in the notch: below everything, so nothing being
+    /// reached for moves, each on a tinted card that says who is asking and what. They are answered
+    /// here, or at the top next time the notch opens.
+    private var incomingSection: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.down.circle.fill").font(.system(size: 10, weight: .semibold))
+                Text(L("newRequest")).font(.system(size: 11, weight: .semibold))
+                Text("·").opacity(0.5)
+                Text(L("answerWhenReady")).font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.6))
+                Spacer(minLength: 0)
+            }
+            .foregroundColor(.orange)
+            .lineLimit(1)
+            .frame(height: NotchState.incomingHeader, alignment: .bottom)
+            .accessibilityElement(children: .combine)
+            ForEach(ui.incoming) { item in
+                ActivityRow(item: item, activities: activities, onChoice: { a in
+                    // A question to pick from opens in full: asked for, so it may take the notch.
+                    if ui.held?.contains(a.id) == false { ui.held?.append(a.id) }
+                    ui.heldAsked.insert(NotchState.askKey(a))
+                })
+                .padding(.horizontal, 10)
+                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.orange.opacity(0.1)))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.orange.opacity(0.35), lineWidth: 0.8))
+                .padding(.horizontal, -10)
+                .padding(.top, 6)
+                .frame(height: NotchState.incomingCard, alignment: .bottom)
+            }
+        }
+        .frame(height: ui.incomingExtra, alignment: .top)
+    }
+
     private var activitySection: some View {
-        let all = activities.items, rows = ui.activityRows
+        // Held: the rows stay as they were when the pointer came in (see NotchState.held).
+        let all = ui.held.map { ids in ids.compactMap { id in activities.items.first { $0.id == id } } } ?? activities.items
+        let rows = min(ui.activityRows, all.count)
         let extra = all.count - rows
         // What's waiting always shows; the chip turns through the rest.
         let start = extra > 0 ? activityPage.value % all.count : 0
@@ -10553,7 +10619,9 @@ struct NotchDrop: DropDelegate {
         let visible = extra > 0 && all.contains(where: { $0.state == .waiting }) ? Array(all.prefix(rows)) : shown
         return VStack(spacing: 0) {
             ForEach(visible) { item in
-                ActivityRow(item: item, activities: activities) { ui.planID = $0.id; ui.plan = $0 }
+                ActivityRow(item: item, activities: activities, onPlan: { ui.planID = $0.id; ui.plan = $0 },
+                            // Held, a question asked in a listed row opens in full only when asked to.
+                            onChoice: ui.held == nil ? nil : { a in ui.heldAsked.insert(NotchState.askKey(a)) })
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -12755,6 +12823,17 @@ final class NotchController {
     func close() { panel.orderOut(nil) }
 
     /// Quick squash-and-stretch, like the island reacting to something new.
+    /// A request arriving below the rest: a quiet rise, only a fade with Reduce Motion.
+    static var incomingMotion: Animation {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.88)
+    }
+
+    /// A request needs the person: it brings up the agents' page, unless the pointer is already in
+    /// the notch, where it waits below everything instead of taking the place of what was being reached for.
+    func attention() {
+        if ui.held == nil { ui.go(to: .activities) }
+    }
+
     func bump(_ color: Color = .white) {
         ui.bump = true
         ui.pulseColor = color
@@ -12851,14 +12930,28 @@ final class NotchController {
         let launcherTiles = !Launcher.shared.tiles.isEmpty
         if ui.launcherTiles != launcherTiles { ui.launcherTiles = launcherTiles }
         updateLyric(fileDrag: fileDrag)
-        let question = fileDrag ? nil : activities.question
+        // Held (the pointer is inside): only what was listed when it came in, in the same places.
+        let held = ui.held.map(Set.init)
+        let listed = ui.held.map { ids in ids.compactMap { id in activities.items.first { $0.id == id } } } ?? activities.items
+        // Held, a question takes the notch only if it was already up when the pointer came in (or was opened).
+        let question = fileDrag ? nil : listed.first { $0.isChoice && (held == nil || ui.heldAsked.contains(NotchState.askKey($0))) }
         if ui.question != question { ui.question = question }
-        let result = fileDrag || question != nil ? nil : activities.result
+        // A card that wasn't up when the pointer came in waits for the next opening.
+        let result = fileDrag || question != nil ? nil
+            : held == nil ? activities.result : ui.result.flatMap { r in activities.result.flatMap { $0.id == r.id ? $0 : nil } }
         if ui.result != result { ui.result = result }
         let plan = fileDrag || question != nil || result != nil || ui.planID == nil ? nil
             : activities.items.first { $0.id == ui.planID && $0.hasPlan && $0.state == .running }
         if ui.plan != plan { ui.plan = plan }
-        let rows = fileDrag ? 0 : min(activities.items.count, NotchState.maxActivities)
+        let rows = fileDrag ? 0 : min(listed.count, NotchState.maxActivities)
+        // A request asked since the pointer came in goes to the cards below, unless its row is on
+        // screen right now (it then gets its buttons in place, which moves nothing).
+        let rowsOnScreen = question == nil && result == nil && plan == nil && (!ui.paged || ui.currentPage == .activities)
+        let inPlace = rowsOnScreen ? Set(listed.prefix(rows).map(\.id)) : []
+        let incoming = held == nil || fileDrag ? [] : Array(activities.items.filter {
+            $0.state == .waiting && !ui.heldAsked.contains(NotchState.askKey($0)) && !inPlace.contains($0.id)
+        }.prefix(2))
+        if ui.incoming != incoming { withAnimation(Self.incomingMotion) { ui.incoming = incoming } }
         if ui.activityRows != rows { ui.activityRows = rows }
         // A clock on the right: Foco's countdown, or how long the activity has been going.
         let settings = Settings.shared
@@ -12921,6 +13014,11 @@ final class NotchController {
         if onNusy { hoverSince = nil; nusyAt = now }
         else if CommandBar.shared.isOpen && !ui.expanded { hoverSince = nil }
         let patience = now.timeIntervalSince(nusyAt) < 1.5 ? 0.45 : 0.12
+        // The pointer came into the open notch: from now until it closes, nothing moves under it.
+        if ui.expanded && inside && ui.held == nil && !fileDrag {
+            ui.held = activities.items.map(\.id)
+            ui.heldAsked = Set(activities.items.filter { $0.state == .waiting }.map(NotchState.askKey))
+        }
         let hovering = ui.expanded
             ? (inside || now.timeIntervalSince(leftSince ?? now) < 0.25)
             : (inside && !onNusy && ui.nusyReply == nil && now.timeIntervalSince(hoverSince ?? now) >= patience)
@@ -12941,6 +13039,8 @@ final class NotchController {
             // It opens next time on the page that was chosen last.
             if !want { ui.backToChosen() }
             if !want { ui.planID = nil }
+            // Closed, the order goes back to normal: next time a waiting request is at the top.
+            if !want { ui.held = nil; ui.heldAsked = []; ui.incoming = [] }
             ui.expanded = want
             if want {
                 shelf.prune()
@@ -13081,8 +13181,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         activities.onAttention = { [weak self] in
             // A question to pick from holds the notch longer than a yes/no.
             self?.peek(self?.activities.question != nil ? 25 : 6)
-            self?.controllers.forEach { $0.ui.go(to: .activities) }
+            self?.controllers.forEach { $0.attention() }
             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
+            // With VoiceOver, who is asking and what, without having to find the row first.
+            if let a = self?.activities.items.first(where: { $0.state == .waiting }) {
+                let text = String(format: L(a.isChoice ? "agentAsks" : "agentWants"), a.title, a.question ?? "")
+                NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
+                                     userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+            }
         }
         activities.onFinish = { [weak self] done in
             guard let self else { return }
