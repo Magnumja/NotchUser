@@ -9663,10 +9663,15 @@ struct NotchView: View {
                     // A sheen from above, like light on a pane of glass.
                     LinearGradient(colors: [.white.opacity(0.10), .white.opacity(0.03), .clear], startPoint: .top, endPoint: .bottom)
                     // Not under a question, a message or the lyrics: they sit where the waves flow.
-                    if ui.showMedia && !ui.mirrorOn && ui.question == nil && ui.toast == nil && !(ui.lyricsMode && settings.lyricsEnabled) {
+                    // With tabs, only under the music and ending above the bar: not behind the files or the tabs.
+                    let paged = ui.paged && ui.result == nil && ui.plan == nil
+                    if ui.showMedia && !ui.mirrorOn && ui.question == nil && ui.toast == nil && !(ui.lyricsMode && settings.lyricsEnabled)
+                        && !(paged && ui.currentPage != .main) {
                         FlowingWaves(playing: np.isPlaying, color: np.accent)
                             .frame(height: 100)
+                            .padding(.bottom, paged ? NotchState.tabsHeight + NotchState.bottomPad - 8 : 0)
                             .frame(maxHeight: .infinity, alignment: .bottom)
+                            .transition(.opacity)
                     }
                 }
                 LinearGradient(stops: [
@@ -10308,6 +10313,8 @@ struct NotchDrop: DropDelegate {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: NotchState.itemGap) {
                             ForEach(shelf.items) { entry in ShelfItem(entry: entry, shelf: shelf, big: ui.paged) }
+                            // A few files on a wide shelf: the empty room says what it's for.
+                            if ui.paged && shelf.items.count < 4 { shelfRoom }
                         }
                         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shelf.items)
                     }
@@ -10329,10 +10336,27 @@ struct NotchDrop: DropDelegate {
                 }
                 .padding(.horizontal, 4).padding(.vertical, 6)
                 // One soft bed for the files, not a panel inside the panel.
-                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.055)))
+                // The items' corners (10) plus the room around them.
+                .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color.white.opacity(0.055)))
             }
         }
         .frame(height: ui.paged ? NotchState.shelfPageHeight : NotchState.shelfHeight)
+    }
+
+    /// Where the next file goes: an outlined tile the size of one, never a button.
+    private var shelfRoom: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "plus").font(.system(size: 13, weight: .medium))
+            Text(L("dropHere")).font(.system(size: 9.5, weight: .medium))
+                .multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.85)
+        }
+        .foregroundColor(.white.opacity(0.32))
+        .padding(.horizontal, 6)
+        .frame(width: 80, height: 96)
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
 
     /// Live camera, mirrored like a real mirror, to check yourself before a call.
