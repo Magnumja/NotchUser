@@ -60,6 +60,13 @@ marquee = src[src.find('struct Marquee'):src.find('struct PanelMaterial')]
 check('!reduce && (hover.value || self.rolling)' in marquee, 'Marquee still under Reduce Motion')
 check('accessibilityDisplayShouldReduceMotion {' in src[src.find('struct ActivityRow'):src.find('struct Surface<')], 'long command does not roll under Reduce Motion')
 
+# Asking Nusy from the open notch: it closes first, then the typing bubble grows out of it.
+check('if let ask = ui.onAsk { ask() } else { CommandBar.shared.show() }' in src, 'the notch button goes through onAsk')
+ask = src[src.find('func askNusy()'):src.find('func askNusy()') + 500]
+check('heldShut = true' in ask and 'CommandBar.shared.show(fromNotch: true)' in ask and 'asyncAfter' in ask, 'closes, then opens the bar')
+check('accessibilityDisplayShouldReduceMotion' in ask, 'Reduce Motion: a short pause only')
+check('model.originX = 0.5; model.originY = 0' in src, 'the bar grows from the notch, downward')
+
 for key in ['newRequest', 'answerWhenReady', 'answerIt', 'agentWants', 'agentAsks']:
     line = re.search(r'"%s": \[(.*?)\],' % key, src)
     check(line is not None and all('"%s":' % lang in line.group(1) for lang in ['en', 'pt', 'es']), 'copy in en/pt/es: ' + key)

@@ -5408,6 +5408,8 @@ final class NotchState: ObservableObject {
     @Published var toast: Toast?
     /// The button in the open notch that opens the right-click menu.
     var onMenu: (() -> Void)?
+    /// ✦ in the open notch: close, then the command bar.
+    var onAsk: (() -> Void)?
 
     var notchW: CGFloat = 185
     var notchH: CGFloat = 32
@@ -10598,7 +10600,8 @@ struct NotchDrop: DropDelegate {
     private var corner: some View {
         HStack(spacing: 2) {
             if settings.commandBarEnabled {
-                CornerButton(symbol: "sparkle", help: L("cmd.menu")) { CommandBar.shared.show() }
+                // The notch closes first, then the typing bubble comes out of it: never one over the other.
+                CornerButton(symbol: "sparkle", help: L("cmd.menu")) { if let ask = ui.onAsk { ask() } else { CommandBar.shared.show() } }
             }
             CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
         }
@@ -12407,8 +12410,9 @@ final class CommandBar: NSObject, NSWindowDelegate {
     /// ⌃⌥K: opens the bar; pressed again while it's open, it listens.
     func toggle() { isOpen ? listen() : show() }
 
-    /// `mascot`: the loose Nusy it comes out of; without one, under the notch.
-    func show(from mascot: CGRect? = nil) {
+    /// `mascot`: the loose Nusy it comes out of; without one, under the notch. `fromNotch`: asked from the
+    /// open notch, which has just closed: the bubble grows out of it instead of only fading in.
+    func show(from mascot: CGRect? = nil, fromNotch: Bool = false) {
         NusySimpleWake.shared.stopFollowing()
         NusyAI.shared.cancel(hideResponse: true)
         CommandReader.refresh()
@@ -12435,10 +12439,16 @@ final class CommandBar: NSObject, NSWindowDelegate {
         var frame = NSRect(x: s.frame.midX - Self.size.width / 2, y: top - Self.size.height, width: Self.size.width, height: Self.size.height)
         let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         model.grown = true
-        if let mascot, let screen = NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: mascot.midX, y: mascot.midY)) }) {
-            let place = NusyCommandLayout.place(Self.size, mascot: mascot, visible: screen.visibleFrame)
-            frame = place.frame
-            model.originX = place.anchorX; model.originY = place.above ? 1 : 0
+        let loose = mascot.flatMap { m in NSScreen.screens.first(where: { $0.frame.contains(CGPoint(x: m.midX, y: m.midY)) }).map { (m, $0) } }
+        if loose != nil || fromNotch {
+            if let (mascot, screen) = loose {
+                let place = NusyCommandLayout.place(Self.size, mascot: mascot, visible: screen.visibleFrame)
+                frame = place.frame
+                model.originX = place.anchorX; model.originY = place.above ? 1 : 0
+            } else {
+                // From the notch's middle, downward.
+                model.originX = 0.5; model.originY = 0
+            }
             model.grown = still
             if !still {
                 p.hasShadow = false
@@ -12840,6 +12850,15 @@ final class NotchController {
     private var nusyNear = false
     /// Closed on purpose (the quick note opened from it): it stays shut until the mouse goes away and comes back.
     private var heldShut = false
+
+    /// ✦ pressed in the open notch: it closes (and stays shut under the pointer), and once it has,
+    /// the typing bubble grows out of it. With Reduce Motion, only a short pause and a fade.
+    func askNusy() {
+        heldShut = true
+        peekUntil = .distantPast; keyOpenUntil = .distantPast; previewUntil = .distantPast
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0.08 : 0.28)) { CommandBar.shared.show(fromNotch: true) }
+    }
     private var hadReply = false
     private var nusyAt = Date.distantPast
     func closeUntilMouseLeaves() {
@@ -12876,6 +12895,7 @@ final class NotchController {
         let host = HostingView(rootView: NotchView(np: np, ui: ui, shelf: shelf, foco: foco, camera: camera,
                                                    activities: activities, mic: mic))
         host.menuProvider = { [weak self] in self.map { NotchMenu.build(for: $0, shelf: shelf) } }
+        ui.onAsk = { [weak self] in self?.askNusy() }
         ui.onMenu = { [weak self] in
             guard let self else { return }
             let mouse = NSEvent.mouseLocation
