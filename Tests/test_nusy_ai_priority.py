@@ -13,6 +13,7 @@ enum CommandReader {
  static func understand(_ input:String)->NotchCommand? { input == "abrir Spotify" ? .init(id:"native") : nil }
  static func read(_ input:String)->NotchCommand? { searches += 1;return input.isEmpty ? nil : .init(id:"search") }
 }
+final class Settings { static let shared=Settings();var resolved="pt" }
 final class NusyAI {
  static let shared=NusyAI();var available=true;var previews=0
  func fallbackCommand(for input:String)->NotchCommand? { previews += 1;return available && !input.isEmpty ? .init(id:"localAI") : nil }
@@ -31,5 +32,5 @@ print("PASS: native priority, model fallback and existing search when AI is unav
 '''
 with tempfile.TemporaryDirectory(prefix='nusy-ai-priority-') as tmp:
  p=Path(tmp)/'main.swift';p.write_text(code);exe=Path(tmp)/'tests'
- subprocess.run(['swiftc',str(p),'-o',str(exe)],check=True)
+ subprocess.run(['swiftc',str(p),str(root/'NusyDiscovery.swift'),'-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True)

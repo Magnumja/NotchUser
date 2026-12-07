@@ -30,6 +30,8 @@ enum NusyCommandIntent: Equatable {
     }
     static func prepared(_ input: String) -> String {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Spanish opens questions and exclamations: "¿qué hora es?" is "qué hora es".
+        text = text.replacingOccurrences(of: #"^[¿¡]+\s*"#, with: "", options: .regularExpression)
         text = text.replacingOccurrences(of: #"^(?:(?:nusy|nuzi|nuse|ah|ahh|hum|ok)[,\s]+)+"#, with: "", options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: #"^(?:(?:por favor|voce pode|você pode|pode|poderia|eu quero que|quero que|eu queria que|queria que|gostaria que)(?:\s+(?:voce|você))?\s+)+"#, with: "", options: [.regularExpression, .caseInsensitive])
         text = text.replacingOccurrences(of: #",?\s+por favor[.!?]*$"#, with: "", options: [.regularExpression, .caseInsensitive])

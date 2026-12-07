@@ -456,6 +456,12 @@ enum Strings {
         "lastReplyClose": ["en": "Close", "pt": "Fechar", "es": "Cerrar"],
         "lastReplyExpired": ["en": "That answer is gone: I only keep it for 15 minutes.", "pt": "Essa resposta já se foi: eu só guardo por 15 minutos.", "es": "Esa respuesta ya no está: solo la guardo 15 minutos."],
         "lastReplyNone": ["en": "There’s no recent answer to show.", "pt": "Não tenho uma resposta recente para mostrar.", "es": "No tengo una respuesta reciente para mostrar."],
+        "discoveryMenu": ["en": "What Can I Ask?", "pt": "O que posso pedir?", "es": "¿Qué puedo pedir?"],
+        "discoveryTitle": ["en": "What can I ask right now?", "pt": "O que posso pedir agora?", "es": "¿Qué puedo pedir ahora?"],
+        "discoveryHint": ["en": "Pick one, edit it if you like, then press Enter to send.", "pt": "Escolha uma, edite se quiser e aperte Enter para enviar.", "es": "Elige una, edítala si quieres y pulsa Enter para enviar."],
+        "discoveryRowHint": ["en": "Puts this phrase in the field. Nothing happens until you send it.", "pt": "Coloca a frase no campo. Nada acontece até você enviar.", "es": "Pone la frase en el campo. No pasa nada hasta que la envíes."],
+        "discoveryOpened": ["en": "%ld ideas below the field. Use the arrow keys to choose.", "pt": "%ld ideias abaixo do campo. Use as setas para escolher.", "es": "%ld ideas debajo del campo. Usa las flechas para elegir."],
+        "discoveryChosen": ["en": "In the field: %@. Edit it or press Enter to send.", "pt": "No campo: %@. Edite ou aperte Enter para enviar.", "es": "En el campo: %@. Edítala o pulsa Enter para enviar."],
         "menuBehaviorNote": ["en": "Opening, pages, screens", "pt": "Abertura, páginas, telas", "es": "Apertura, páginas, pantallas"],
         "menuAddonsNote": ["en": "%ld of %ld on", "pt": "%ld de %ld ligados", "es": "%ld de %ld activos"],
         "agendaTooOften": ["en": "Mac reminders can't repeat by hours or minutes. I can do every day, week or month.", "pt": "Os lembretes do Mac não repetem por horas ou minutos. Posso fazer todo dia, semana ou mês.", "es": "Los recordatorios del Mac no se repiten por horas o minutos. Puedo cada día, semana o mes."],
@@ -791,7 +797,7 @@ enum Strings {
         "voiceUnavailable": ["en": "Speech recognition isn't available right now for this language.", "pt": "O reconhecimento de fala não está disponível agora para este idioma.", "es": "El reconocimiento de voz no está disponible ahora para este idioma."],
         "cmd.menu": ["en": "Command…", "pt": "Comando…", "es": "Comando…"],
         "cmd.send": ["en": "Send", "pt": "Enviar", "es": "Enviar"],
-        "cmd.placeholder": ["en": "Open an app, search or calculate…", "pt": "Peça um app, uma busca ou uma conta…", "es": "Abre una app, busca o calcula…"],
+        "cmd.placeholder": ["en": "Open an app, calculate… or type ?", "pt": "Peça um app, uma conta… ou digite ?", "es": "Abre una app, calcula… o escribe ?"],
         "cmd.close": ["en": "Quit %@", "pt": "Fechar %@", "es": "Cerrar %@"],
         "cmd.time": ["en": "The time", "pt": "Que horas são", "es": "La hora"],
         "cmd.song": ["en": "What's playing", "pt": "O que está tocando", "es": "Qué suena"],
@@ -9119,6 +9125,12 @@ enum NotchMenu {
         m.addItem(.separator())
 
         m.addItem(.sectionHeader(title: "Nusy"))
+        // A few things to ask right now, in the bar: nothing is sent until the person sends it.
+        if settings.commandBarEnabled {
+            m.addItem(item(L("discoveryMenu"), "questionmark.bubble") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { CommandBar.shared.show(ideas: true) }
+            })
+        }
         m.addItem(submenu(L("menuNusyPlace"), "eyes", note: settings.nusyEnabled ? settings.nusyPlace.title : L("menuNusyHidden")) { n in
             for place in Settings.NusyPlace.allCases {
                 n.addItem(item(place.title, place == .notch ? "rectangle.topthird.inset.filled" : "macwindow.on.rectangle",
@@ -12388,7 +12400,42 @@ final class CommandBar: NSObject, NSWindowDelegate {
     static let shared = CommandBar()
     private var panel: KeyPanel?
     final class Model: ObservableObject {
-        @Published var text = ""
+        /// A "?" by itself opens the ideas; anything else typed puts them away.
+        @Published var text = "" {
+            didSet {
+                guard text != oldValue else { return }
+                if NusyDiscovery.isAsking(text) { if !ideas.open { showIdeas() } } else if ideas.open { ideas.hide() }
+            }
+        }
+        /// "O que posso pedir agora?": the list under the field.
+        @Published var ideas = NusyDiscoveryMenu() {
+            didSet { if ideas.open != oldValue.open { onIdeas?(ideas.open) } }
+        }
+        /// What the app knows now (what's playing, a timer): set by the bar, replaceable in tests.
+        var context: () -> NusyDiscovery.Context = { .init() }
+        var language: () -> String = { Settings.shared.resolved }
+        var onIdeas: ((Bool) -> Void)?
+        /// A phrase went into the field: the field gets the focus back, caret at the end.
+        var onPicked: ((String) -> Void)?
+
+        func showIdeas() { ideas.show(NusyDiscovery.suggestions(for: context(), language: language())) }
+
+        /// A key while the ideas are open; true when it was theirs, so the field never sees it
+        /// (the Enter that picks a phrase does not send it too).
+        @discardableResult
+        func press(_ key: NusyDiscoveryMenu.Key) -> Bool { apply(ideas.press(key)) }
+        func pick(_ i: Int) { apply(ideas.pick(i)) }
+
+        @discardableResult
+        private func apply(_ outcome: NusyDiscoveryMenu.Outcome) -> Bool {
+            switch outcome {
+            case .ignored: return false
+            case .handled: return true
+            case .fill(let phrase): text = phrase; onPicked?(phrase); return true
+            // Escape: the list goes, the bar stays; the "?" that opened it goes too.
+            case .closed: if NusyDiscovery.isAsking(text) { text = "" }; return true
+            }
+        }
         @Published var listening = false
         @Published var problem: String?
         /// Counts what wasn't understood: the field shakes.
@@ -12400,9 +12447,36 @@ final class CommandBar: NSObject, NSWindowDelegate {
         var command: NotchCommand? { CommandReader.understand(text) ?? NusyAI.shared.fallbackCommand(for: text) ?? CommandReader.read(text) }
     }
     let model = Model()
+    /// Where the closed bar is, the screen's usable area and how high the panel may go (under the notch).
+    private var closedFrame = NSRect.zero
+    private var visibleFrame = NSRect.zero
+    private var ceiling: CGFloat = 0
+    private var keys: Any?
+
+    /// What the app already knows, nothing asked of the system: the player it watches and its own timer.
+    static func discoveryContext(np: NowPlaying?, timerRunning: Bool) -> NusyDiscovery.Context {
+        let media: NusyDiscovery.Media
+        if let np, np.hasMedia { media = !np.canControl ? .uncontrollable : np.isPlaying ? .playing : .paused } else { media = .none }
+        return .init(media: media, timerRunning: timerRunning)
+    }
+
+    /// The keys the ideas list answers to: arrows, Enter and Escape, with no ⌘⌃⌥.
+    static func discoveryKey(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> NusyDiscoveryMenu.Key? {
+        guard modifiers.intersection([.command, .control, .option]).isEmpty else { return nil }
+        switch keyCode {
+        case 125: return .down
+        case 126: return .up
+        case 36, 76: return .enter
+        case 53: return .escape
+        default: return nil
+        }
+    }
 
     override init() {
         super.init()
+        model.context = { Self.discoveryContext(np: CommandReader.np, timerRunning: FocoTimer.current?.session != nil) }
+        model.onIdeas = { [weak self] open in self?.ideasChanged(open) }
+        model.onPicked = { [weak self] phrase in self?.picked(phrase) }
         let voice = VoiceInput.shared
         voice.onListening = { [weak self] on in self?.model.listening = on }
         voice.onProblem = { [weak self] why in self?.model.problem = why }
@@ -12435,12 +12509,14 @@ final class CommandBar: NSObject, NSWindowDelegate {
 
     /// `mascot`: the loose Nusy it comes out of; without one, under the notch. `fromNotch`: asked from the
     /// open notch, which has just closed: the bubble grows out of it instead of only fading in.
-    func show(from mascot: CGRect? = nil, fromNotch: Bool = false) {
+    /// `ideas`: opens with "O que posso pedir agora?" showing (from the Nusy menu).
+    func show(from mascot: CGRect? = nil, fromNotch: Bool = false, ideas: Bool = false) {
         NusySimpleWake.shared.stopFollowing()
         NusyAI.shared.cancel(hideResponse: true)
         CommandReader.refresh()
         model.text = ""
         model.problem = nil
+        model.ideas.hide()
         if panel == nil {
             let p = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.size),
                              styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -12451,10 +12527,23 @@ final class CommandBar: NSObject, NSWindowDelegate {
             p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             p.isReleasedWhenClosed = false
             p.delegate = self
-            p.contentViewController = NSHostingController(rootView: CommandBarView(
+            let host = NSHostingController(rootView: CommandBarView(
                 model: model, submit: { [weak self] in self?.submit() }, cancel: { [weak self] in self?.close() },
                 listen: { [weak self] in self?.listen() }))
+            // The bar sets the panel's size itself (it grows downward for the ideas, never up into the notch).
+            host.sizingOptions = []
+            p.contentViewController = host
             panel = p
+        }
+        if keys == nil {
+            // Arrows, Enter and Escape reach the ideas before the field: the Enter that picks never sends.
+            keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let p = self.panel, p.isKeyWindow, self.model.ideas.open,
+                      let key = Self.discoveryKey(keyCode: event.keyCode, modifiers: event.modifierFlags) else { return event }
+                // A word still being composed (accents, other alphabets) keeps its Enter and Escape.
+                if let editor = p.firstResponder as? NSTextView, editor.hasMarkedText() { return event }
+                return self.model.press(key) ? nil : event
+            }
         }
         guard let p = panel, let s = NusyBubble.preferredScreen else { return }
         // Just under the notch, as if it came out of it.
@@ -12483,6 +12572,11 @@ final class CommandBar: NSObject, NSWindowDelegate {
             }
         }
         p.setFrame(frame, display: false)
+        closedFrame = frame
+        let screen = loose?.1 ?? s
+        visibleFrame = screen.visibleFrame
+        // Under the notch it never climbs toward the camera; beside the loose Nusy, the menu bar is the limit.
+        ceiling = loose != nil ? screen.visibleFrame.maxY : frame.maxY
         p.alphaValue = 0
         p.makeKeyAndOrderFront(nil)
         // Typing right after ⌃⌥K must land in the field: focus it now, not when SwiftUI gets to it.
@@ -12490,6 +12584,42 @@ final class CommandBar: NSObject, NSWindowDelegate {
         if let field = Self.textField(in: p.contentView) { p.makeFirstResponder(field) }
         NSAnimationContext.runAnimationGroup { $0.duration = 0.16; p.animator().alphaValue = 1 }
         NusySounds.play(.call)
+        if ideas { model.showIdeas() }
+    }
+
+    /// The ideas opened or closed: the panel takes the room below the bar, or gives it back once they've gone.
+    private func ideasChanged(_ open: Bool) {
+        guard let p = panel, p.isVisible || open else { return }
+        let target = NusyDiscovery.frame(closed: closedFrame, open: open, count: model.ideas.items.count,
+                                         visible: visibleFrame, ceiling: ceiling)
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if open {
+            p.setFrame(target, display: true)
+            p.invalidateShadow()
+            NSAccessibility.post(element: p, notification: .announcementRequested, userInfo: [
+                .announcement: L("discoveryTitle") + " " + L("discoveryOpened", model.ideas.items.count),
+                .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        } else {
+            // Let the list fade first; it shrinks only if it's still closed by then.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (still ? 0 : 0.2)) { [weak self] in
+                guard let self, let p = self.panel, !self.model.ideas.open else { return }
+                p.setFrame(self.closedFrame, display: true)
+                p.invalidateShadow()
+            }
+        }
+    }
+
+    /// A phrase is in the field: focus back there, caret at the end, ready to edit or send.
+    private func picked(_ phrase: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let p = self?.panel, let field = Self.textField(in: p.contentView) else { return }
+            p.makeFirstResponder(field)
+            if let editor = field.currentEditor() {
+                editor.selectedRange = NSRange(location: (editor.string as NSString).length, length: 0)
+            }
+            NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [
+                .announcement: L("discoveryChosen", phrase), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
     }
 
     private static func textField(in view: NSView?) -> NSTextField? {
@@ -12507,6 +12637,8 @@ final class CommandBar: NSObject, NSWindowDelegate {
 
     private func submit() {
         if VoiceInput.shared.listening { VoiceInput.shared.finish() }
+        // A "?" alone is never sent: it asks for ideas.
+        if NusyDiscovery.isAsking(model.text) { if !model.ideas.open { model.showIdeas() }; return }
         guard let c = model.command else {
             NusySounds.play(.clarify)
             if !model.text.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -12552,8 +12684,24 @@ struct CommandBarView: View {
     var listen: () -> Void
     @FocusState private var focused: Bool
     private var empty: Bool { model.text.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
+    /// The bar as it always is; "O que posso pedir agora?" opens below it, never over the notch.
     var body: some View {
+        VStack(spacing: NusyDiscovery.gap) {
+            bar
+            if model.ideas.open {
+                CommandIdeasView(menu: model.ideas, pick: model.pick, hover: { model.ideas.highlight($0) })
+                    // Reduce Motion: it only fades in, it doesn't slide.
+                    .transition(still ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .frame(width: NusyDiscovery.width, height: NusyDiscovery.panelHeight(count: model.ideas.items.count, open: model.ideas.open), alignment: .top)
+        .animation(still ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.86), value: model.ideas.open)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var bar: some View {
         HStack(spacing: 10) {
             // The app's warm light when there's something to send or it's listening.
             Image(systemName: "sparkle").font(.system(size: 15, weight: .semibold))
@@ -12581,7 +12729,7 @@ struct CommandBarView: View {
             .accessibilityLabel(empty || model.listening ? L("voiceHelp") : L("cmd.send"))
         }
         .padding(.leading, 18).padding(.trailing, 10)
-        .frame(width: 470, height: 52)
+        .frame(width: NusyDiscovery.width, height: NusyDiscovery.barHeight)
         .background(Capsule().fill(LinearGradient(colors: [Color.black.opacity(0.94), NotchInk.ember.opacity(0.96)], startPoint: .top, endPoint: .bottom)))
         // Listening: the edge glows in the warm light, as the notch does.
         .overlay(Capsule().strokeBorder(model.listening ? SettingsInk.accent.opacity(0.7) : Color.white.opacity(0.12), lineWidth: model.listening ? 1.2 : 0.8))
@@ -12591,9 +12739,65 @@ struct CommandBarView: View {
         .modifier(CommandShake(count: model.refused))
         .scaleEffect(model.grown ? 1 : 0.16, anchor: UnitPoint(x: model.originX, y: model.originY))
         .opacity(model.grown ? 1 : 0)
-        .environment(\.colorScheme, .dark)
         .onExitCommand(perform: cancel)
         .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+}
+
+/// "O que posso pedir agora?": up to three phrases in the bar's own black and warm light. A click (or Enter
+/// on the highlighted one) only fills the field; sending stays a separate, deliberate step.
+struct CommandIdeasView: View {
+    let menu: NusyDiscoveryMenu
+    var pick: (Int) -> Void
+    var hover: (Int?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L("discoveryTitle"))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(.white.opacity(0.6))
+                .padding(.horizontal, 18).padding(.top, 12).padding(.bottom, 6)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(Array(menu.items.enumerated()), id: \.offset) { i, idea in
+                let on = menu.highlighted == i
+                Button { pick(i) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: idea.symbol)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(SettingsInk.accent)
+                            .frame(width: 18)
+                        Text(idea.phrase)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        if on { Image(systemName: "return").font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(0.5)) }
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(height: NusyDiscovery.rowHeight)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(on ? 0.12 : 0)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 6)
+                .onHover { inside in if inside { hover(i) } else if on { hover(nil) } }
+                .accessibilityLabel(idea.phrase)
+                .accessibilityHint(L("discoveryRowHint"))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            Text(L("discoveryHint"))
+                .font(.system(size: 11))
+                .foregroundColor(.white.opacity(0.45))
+                .lineLimit(1)
+                .padding(.horizontal, 18).padding(.top, 6).padding(.bottom, 12)
+        }
+        .frame(width: NusyDiscovery.width, height: NusyDiscovery.chrome + CGFloat(menu.items.count) * NusyDiscovery.rowHeight, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 22, style: .continuous)
+            .fill(LinearGradient(colors: [Color.black.opacity(0.94), NotchInk.ember.opacity(0.96)], startPoint: .top, endPoint: .bottom)))
+        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 0.8))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("discoveryTitle"))
     }
 }
 
