@@ -47,7 +47,7 @@
 > 🗣 "remind me to call John at 3 pm" · "what do I have today?" · "tidy my Downloads" … "undo"
 
 <p align="center">
-  <img src="Assets/screens/nusy.png" width="420" alt="Nusy answering in its bubble under the notch: 18% of 250 = 45">
+  <img src="Assets/screens/nusy.png" width="420" alt="Nusy answering in its bubble under the notch: Spotify opened">
 </p>
 
 The answer shows up in a bubble right under the camera, then gets out of your way.
