@@ -46,7 +46,7 @@
 > 🗣 "me lembra de ligar pro João às 3 da tarde" · "o que tenho hoje?" · "organiza meus Downloads" … "desfaz"
 
 <p align="center">
-  <img src="Assets/screens/nusy.png" width="420" alt="A Nusy respondendo no balão abaixo do notch: Spotify aberto">
+  <img src="Assets/screens/nusy-jazz.gif" width="760" alt="Digitando &quot;toca Miles Davis&quot; na barra abaixo do notch; a Nusy responde &quot;Tocando: Blue in Green — Miles Davis&quot; no balão">
 </p>
 
 A resposta aparece num balão logo abaixo da câmera, e depois sai do caminho.

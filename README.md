@@ -47,7 +47,7 @@
 > 🗣 "remind me to call John at 3 pm" · "what do I have today?" · "tidy my Downloads" … "undo"
 
 <p align="center">
-  <img src="Assets/screens/nusy.png" width="420" alt="Nusy answering in its bubble under the notch: Spotify opened">
+  <img src="Assets/screens/nusy-jazz.gif" width="760" alt="Typing &quot;toca Miles Davis&quot; in the command bar under the notch; Nusy answers &quot;Playing: Blue in Green — Miles Davis&quot; in its bubble">
 </p>
 
 The answer shows up in a bubble right under the camera, then gets out of your way.
