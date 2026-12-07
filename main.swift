@@ -451,6 +451,11 @@ enum Strings {
         "menuNusyPlace": ["en": "Where Nusy stays", "pt": "Onde a Nusy fica", "es": "Dónde está Nusy"],
         "menuNusyHidden": ["en": "Hidden", "pt": "Escondida", "es": "Oculta"],
         "menuNusyColor": ["en": "Color", "pt": "Cor", "es": "Color"],
+        "lastReplyShow": ["en": "Show Last Answer", "pt": "Mostrar última resposta", "es": "Mostrar última respuesta"],
+        "lastReplyHide": ["en": "Close Answer", "pt": "Fechar resposta", "es": "Cerrar respuesta"],
+        "lastReplyClose": ["en": "Close", "pt": "Fechar", "es": "Cerrar"],
+        "lastReplyExpired": ["en": "That answer is gone: I only keep it for 15 minutes.", "pt": "Essa resposta já se foi: eu só guardo por 15 minutos.", "es": "Esa respuesta ya no está: solo la guardo 15 minutos."],
+        "lastReplyNone": ["en": "There’s no recent answer to show.", "pt": "Não tenho uma resposta recente para mostrar.", "es": "No tengo una respuesta reciente para mostrar."],
         "menuBehaviorNote": ["en": "Opening, pages, screens", "pt": "Abertura, páginas, telas", "es": "Apertura, páginas, pantallas"],
         "menuAddonsNote": ["en": "%ld of %ld on", "pt": "%ld de %ld ligados", "es": "%ld de %ld activos"],
         "agendaTooOften": ["en": "Mac reminders can't repeat by hours or minutes. I can do every day, week or month.", "pt": "Os lembretes do Mac não repetem por horas ou minutos. Posso fazer todo dia, semana ou mês.", "es": "Los recordatorios del Mac no se repiten por horas o minutos. Puedo cada día, semana o mes."],
@@ -7407,6 +7412,10 @@ final class NusyBubble {
     private(set) var isProcessing = false
     var presentationToken: UUID { presentationID }
     var displayedText: String { text }
+    /// A finished answer, as shown (for "Mostrar última resposta"): its words, its sites and its presentation.
+    static var concluded: ((String, [NusySource], UUID) -> Void)?
+    /// Buttons offered under the presentation now showing.
+    static var offered: (([NusyAction], UUID) -> Void)?
 
     /// How long an answer stays: enough to read it, never long. Resting the mouse on it holds it.
     static func reading(_ text: String) -> TimeInterval { min(9, max(3, 1.6 + Double(text.count) / 30)) }
@@ -7555,8 +7564,10 @@ final class NusyBubble {
         if let linger { scheduleHide(linger) }
     }
 
-    func done(_ text: String, linger: TimeInterval = 1.4, expression: NusyExpression = .happy, sound: Bool = true, sources: [NusySource] = []) {
+    /// `remember`: kept to be read again later. Errors and clarifications never are.
+    func done(_ text: String, linger: TimeInterval = 1.4, expression: NusyExpression = .happy, sound: Bool = true, sources: [NusySource] = [], remember: Bool = true) {
         show(text, linger: linger, expression: expression, sources: sources)
+        if remember && expression != .confused { Self.concluded?(text, sources, presentationID) }
         if sound { NusySounds.play(expression == .confused ? .clarify : .complete) }
         NusySimpleWake.shared.answered()
     }
@@ -7567,13 +7578,14 @@ final class NusyBubble {
         if on, active, actions.isEmpty { scheduleHide(max(seconds + 0.6, 3)) }
     }
 
-    /// Buttons for the answer being shown now; it waits longer for a click.
-    func offer(_ list: [NusyAction], wait: TimeInterval = 18) {
+    /// Buttons for the answer being shown now; it waits longer for a click. `wait` nil: until closed.
+    func offer(_ list: [NusyAction], wait: TimeInterval? = 18) {
         guard active, !isProcessing, !list.isEmpty else { return }
         actions = list
+        Self.offered?(list, presentationID)
         if !presentInNotch() { presentFloating() }
         shownAt = Date()
-        scheduleHide(wait)
+        if let wait { scheduleHide(wait) } else { hide?.cancel() }
     }
 
     /// An answer as it's being written: the same presentation, only more of it. Nothing is said until it's done.
@@ -7771,6 +7783,8 @@ final class NusyWake {
         let said = command.trimmingCharacters(in: CharacterSet(charactersIn: " ,.!?"))
         log.notice("wake: command \(said.isEmpty ? "(none)" : "said", privacy: .public)")
         let direct = CommandReader.understand(said)
+        // Read again from memory: nothing cancelled, nothing said, no sound.
+        if let c = direct, c.presentsItself { _ = c.run(); return }
         if let c = direct ?? NusyAI.shared.fallbackCommand(for: said) {
             if direct != nil { NusyAI.shared.cancel(); NusyAI.shared.rememberDirect(said) }
             NusyBrain.shared.express(.thinking)
@@ -7784,7 +7798,7 @@ final class NusyWake {
                     NusyBubble.shared.done(answer, linger: NusyBubble.reading(answer), expression: toast.ok ? .answering : .confused)
                 }
             } else {
-                NusyBubble.shared.done(L("wakeOK"), expression: toast?.ok == false ? .confused : .happy)
+                NusyBubble.shared.done(L("wakeOK"), expression: toast?.ok == false ? .confused : .happy, remember: false)
                 if let toast { CommandBar.shared.onResult?(toast) }
             }
         } else if said.isEmpty {
@@ -9117,6 +9131,7 @@ enum NotchMenu {
             }
         })
         if settings.nusyEnabled {
+            if let again = NusyLastReply.shared.menuItem({ title, symbol, enabled, action in item(title, symbol, enabled: enabled, action) }) { m.addItem(again) }
             m.addItem(item(L("nusyWake"), "waveform", on: settings.nusyWake) { settings.nusyWake.toggle() })
             m.addItem(item(L("nusyClick"), "cursorarrow.click", on: settings.nusyClick) { settings.nusyClick.toggle() })
         }
@@ -11797,10 +11812,13 @@ struct NotchCommand {
     /// A question ("what time is it"): the toast it returns is the answer, said by Nusy.
     var answers = false
     var completionIsDeferred = false
+    /// It shows what it has to show by itself ("mostrar última resposta"): nothing is said afterwards,
+    /// and nothing under way is cancelled for it.
+    var presentsItself = false
     var run: () -> NotchState.Toast?
 
-    init(title: String, icon: String, answers: Bool = false, completionIsDeferred: Bool = false, run: @escaping () -> NotchState.Toast?) {
-        self.title = title; self.icon = icon; self.answers = answers; self.completionIsDeferred = completionIsDeferred; self.run = run
+    init(title: String, icon: String, answers: Bool = false, completionIsDeferred: Bool = false, presentsItself: Bool = false, run: @escaping () -> NotchState.Toast?) {
+        self.title = title; self.icon = icon; self.answers = answers; self.completionIsDeferred = completionIsDeferred; self.presentsItself = presentsItself; self.run = run
     }
 }
 
@@ -11960,6 +11978,8 @@ enum CommandReader {
         let input = NusyCommandIntent.prepared(supplied)
         let t = fold(input)
         guard !t.isEmpty else { return nil }
+        // "Mostra a última resposta": read again from memory, before anything that could do something.
+        if let recall = NusyLastReply.shared.command(for: input) { return recall }
         // Weather questions keep meaningful words such as “pode” before generic command cleanup.
         if let everyday = NusyEverydayIntent.parse(supplied) ?? NusyEverydayIntent.parse(input) { return NusyEverydayActions.command(for: everyday) }
         // "E amanhã?", "e em Dourados?", right after the weather.
@@ -12496,13 +12516,14 @@ final class CommandBar: NSObject, NSWindowDelegate {
             return
         }
         let input = model.text
-        if CommandReader.understand(input) != nil { NusyAI.shared.cancel(); NusyAI.shared.rememberDirect(input) }
+        if !c.presentsItself, CommandReader.understand(input) != nil { NusyAI.shared.cancel(); NusyAI.shared.rememberDirect(input) }
         close()
         perform(c)
     }
 
     /// Does it and says how it went: from the bar, or from a button under an answer.
     func perform(_ c: NotchCommand) {
+        if c.presentsItself { _ = c.run(); return }
         NusyBrain.shared.express(.thinking)
         let toast = c.run() ?? .init(icon: c.icon, title: c.title, detail: nil, ok: true)
         if c.answers {
@@ -13505,6 +13526,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         CommandReader.np = np
         NusyFloat.shared.start()
+        NusyLastReply.shared.start()
         if Settings.shared.nusyEnabled && Settings.shared.nusySounds { NusySound.shared.prepare() }
         NusyWake.shared.onWake = { NusyAI.shared.cancel() }
         NusyWake.shared.update()
@@ -13660,7 +13682,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "nusy":
             // Nusy says something beside the notch, blinks and goes (also handy from your own Shortcuts).
             let said = String((q["say"] ?? L("wakeOK")).prefix(600))
-            NusyBubble.shared.done(said, linger: NusyBubble.reading(said))
+            NusyBubble.shared.done(said, linger: NusyBubble.reading(said), remember: false)
         case "awake":
             // notchuser://awake?hours=2, ?minutes=30, nothing for until turned off, ?off=1 to stop.
             if q["off"] != nil { Launcher.shared.stopAwake(); return }

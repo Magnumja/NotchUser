@@ -11,6 +11,7 @@ enum Status { case available,off }
 final class NusyAI { static let shared=NusyAI();var searchesQuietly=false;var cloud:String?;var availability=Status.off }
 enum NusyAgenda { static var readAt: Date? { nil }; static func following(_ s:String)->NotchCommand? { nil }; static func command(for intent:NusyAgendaIntent)->NotchCommand { fatalError("reminder in a weather test") } }
 enum NusyRoutines { struct S { let names=[String]() };static let shared=S();static func step(_ t:String)->NotchCommand? { nil };static func command(doing s:[String])->NotchCommand { fatalError("several in a weather test") };static func command(for intent:NusyRoutineIntent)->NotchCommand { fatalError("routine in a weather test") } }
+final class NusyLastReply { static let shared=NusyLastReply(); func command(for said:String)->NotchCommand? { nil } }
 enum NusyFiles { static func applies(_ intent:NusyFileIntent)->Bool { true }; static func command(for intent:NusyFileIntent)->NotchCommand { fatalError("file request in a weather test") } }
 enum CommandReader {
  static func fold(_ s:String)->String { s.lowercased() }
