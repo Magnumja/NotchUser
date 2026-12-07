@@ -45,6 +45,10 @@
 >
 > 🗣 "me lembra de ligar pro João às 3 da tarde" · "o que tenho hoje?" · "organiza meus Downloads" … "desfaz"
 
+<p align="center">
+  <img src="Assets/screens/nusy.png" width="420" alt="A Nusy respondendo no balão abaixo do notch: 18% de 250 = 45">
+</p>
+
 A resposta aparece num balão logo abaixo da câmera, e depois sai do caminho.
 
 | Peça pra Nusy… | O que acontece |
