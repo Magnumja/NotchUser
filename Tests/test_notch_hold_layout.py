@@ -50,7 +50,7 @@ check("ui.currentPage == .main ? (0, total - incoming) : nil" in body, 'cover li
 check('NotchState.activityHeight' in body, 'cover light: starts below the agents rows')
 check('ui.showShelf || ui.showLauncher' in body and 'NotchState.mediaHeight' in body, 'cover light: ends before the shelf and shortcuts')
 check('let light = coverLight, let art = np.artwork' in src and '.mask(coverMask(light, total: total))' in src, 'album layer cut to the player')
-check('tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.candle' in src, 'pane tinted by the cover only when the music is alone')
+check('tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.graphite' in src, 'pane tinted by the cover only when the music is alone')
 check('if ui.lyricsMode && settings.lyricsEnabled, let light = coverLight {' in src, 'lyrics glow only where the player is in view')
 
 # Readable everywhere: the active chip's ink by luminance; no sliding text under Reduce Motion.

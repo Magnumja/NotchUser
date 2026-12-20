@@ -89,6 +89,33 @@ O notch é um espaço morto no meio da barra de menus. O NotchUser transforma el
 - **Uma prateleira pra tudo que está de passagem.** Solte arquivos, links ou texto nela e arraste pra onde precisar.
 - **Tão leve que dá pra esquecer.** Cerca de **0,1% de CPU e 30–50 MB** com música tocando. As animações rodam no Core Animation, dentro do macOS.
 
+## Novidades da 1.12
+
+**Dois players novos, escolha o seu.** O **Studio**, novo padrão, deixa a capa grande à esquerda, com o progresso desenhado como uma onda que você clica ou arrasta pra avançar. O **Cinematic** espalha a capa pelo lado direito, sumindo no preto sem nenhuma borda, com título grande e o play num disco claro. O player de antes continua como **Clássico**. Escolha em **Ajustes → Aparência → Layout do player**: o notch abre pra mostrar, e a música não para.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="Assets/screens/player-studio.png" width="400" alt="O player Studio: capa grande à esquerda, título, artista, a barra de progresso em onda e os controles"><br><sub><b>Studio</b></sub></td>
+    <td align="center"><img src="Assets/screens/player-cinematic.png" width="400" alt="O player Cinematic: título grande à esquerda, a capa sumindo no preto à direita, uma linha fina de progresso e o play num disco claro"><br><sub><b>Cinematic</b></sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="Assets/screens/player-layouts.png" width="720" alt="Ajustes, Layout do player: três cartões com um desenho do Studio, do Cinematic e do Clássico">
+</p>
+
+**E mais:**
+
+- **A Nusy mostra a última resposta de novo.** Perdeu o balão? "Mostra a última resposta", ou o menu da Nusy, traz ela de volta por 15 minutos, sem perguntar de novo pra IA nem repetir nada. O resultado de uma conta aparece em destaque, com números grandes.
+- **"O que posso pedir?"** Digite **?** na barra de comando, ou escolha no menu do notch, e veja três exemplos que combinam com o que está tocando agora.
+- **Responda um agente pelo teclado:** ⌃⌥↩ permite e ⌃⌥⌫ nega o pedido que o notch está mostrando, nunca outro.
+- **Quieto em tela cheia.** Com um filme ou jogo ocupando a tela, o notch fica todo preto; passe o mouse e está tudo lá.
+- **Página de Agentes mais limpa.** Tarefas concluídas somem sozinhas em cerca de um minuto e meio, o espaço de baixo mostra os próximos passos do plano, e só uma falha espera você fechar.
+- **Um ritmo só.** Todo movimento do notch segue seu ajuste de Movimento; Mínimo e Reduzir Movimento viram fades curtos. A troca de abas desliza sem desfoque, e o destaque da aba acompanha.
+- **Mais fácil de ler.** Vidro fosco atrás do texto, os botões ✦ e ··· mais visíveis, um de cada lado da câmera, Acordado, Bloquear e Nota escritos por extenso, títulos longos que rolam sozinhos, e links na prateleira com o nome do que apontam.
+- **Mais leve parado.** A luz do microfone agora espera o macOS avisar que algo mudou, em vez de perguntar a cada segundo, e reage mais rápido.
+- **O menu do notch abre inteiro,** abaixo da barra de menus, em vez de esconder o topo atrás de uma setinha de rolagem.
+
 ## Também novo na 1.11
 
 Além da [Nusy](#conheça-a-nusy-a-assistente-que-mora-no-seu-notch):

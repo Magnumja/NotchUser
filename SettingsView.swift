@@ -45,7 +45,9 @@ struct SettingsHit: Identifiable {
             .init(title: L("checkUpdates"), pane: .general, words: "atualizar update versao"), .init(title: L("pages"), pane: .general, words: "abas paginas tabs"),
             .init(title: L("otherScreens"), pane: .general, words: "monitor tela screen"), .init(title: L("theme"), pane: .appearance, words: "cor fundo estilo vidro glass style color"),
             .init(title: t("Fundo dos Ajustes", "Settings background", "Fondo de los ajustes"), pane: .appearance, words: "aurora preto fundo"),
-            .init(title: L("closedLayout"), pane: .appearance, words: "fechado lados"), .init(title: L("size"), pane: .motion, words: "tamanho escala"), .init(title: L("motion"), pane: .motion, words: "animacao velocidade"),
+            .init(title: L("closedLayout"), pane: .appearance, words: "fechado lados"),
+            .init(title: L("playerLayout"), pane: .appearance, words: "studio cinematic classico classic player musica onda layout disposicao reproductor diseno"), .init(title: L("size"), pane: .motion, words: "tamanho escala"), .init(title: L("motion"), pane: .motion, words: "animacao velocidade"),
+            .init(title: L("quietInFullscreen"), pane: .motion, words: "tela cheia filme jogo fullscreen movie pantalla completa"), .init(title: L("peekOnTrack"), pane: .general, words: "musica faixa track cancion"),
             .init(title: L("nusyPlace"), pane: .nusy, tab: .presence, words: "lugar posicao solta flutuar"), .init(title: t("Personalidade visual", "Visual personality", "Personalidad visual"), pane: .nusy, tab: .presence, words: "tema nusy"),
             .init(title: L("nusyWake"), pane: .nusy, tab: .listening, words: "escuta voz microfone ouvir chamar hey"), .init(title: t("Ouvir só na tomada", "Hear only while plugged in", "Oír solo enchufado"), pane: .nusy, tab: .listening, words: "bateria energia"),
             .init(title: t("Continuar a conversa sem dizer Nusy", "Go on without saying Nusy", "Seguir sin decir Nusy"), pane: .nusy, tab: .listening), .init(title: L("nusySounds"), pane: .nusy, tab: .sounds, words: "som volume"),
@@ -115,22 +117,32 @@ struct SettingsView: View {
                 .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(SettingsInk.line, lineWidth: 1))
                 .padding(8)
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.pane.title).font(.system(size: 26, weight: .bold))
-                        .id(model.pane).transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
-                        .accessibilityAddTraits(.isHeader)
-                    Text(model.pane.subtitle).font(.system(size: 13)).foregroundColor(SettingsInk.hint)
-                        .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .top, spacing: 12) {
+                    Image(systemName: model.pane.icon)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(SettingsInk.accent)
+                        .frame(width: 36, height: 36)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(SettingsInk.accent.opacity(0.12)))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(model.pane.title).font(.system(size: 26, weight: .bold))
+                            .id(model.pane).transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity))
+                            .accessibilityAddTraits(.isHeader)
+                        Text(model.pane.subtitle).font(.system(size: 13)).foregroundColor(SettingsInk.hint)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .shadow(color: .black.opacity(0.9), radius: 6)
                 }
-                .shadow(color: .black.opacity(0.9), radius: 6)
-                .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 18)
+                .padding(.horizontal, 24).padding(.top, 30).padding(.bottom, 14)
+                Rectangle().fill(SettingsInk.line).frame(height: 1).padding(.horizontal, 24)
+                    .accessibilityHidden(true)
                 ScrollView {
                     content(model.pane)
-                        .padding(.horizontal, 24).padding(.top, 6).padding(.bottom, 32)
+                        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 32)
                         .frame(maxWidth: 760, alignment: .topLeading)
                         .frame(maxWidth: .infinity, alignment: .topLeading)
                 }
-                .scrollIndicators(.never)
+                .scrollIndicators(.automatic)
                 .id(model.pane)
                 // What scrolls under the title fades into the black.
                 .mask(VStack(spacing: 0) {
@@ -248,6 +260,7 @@ struct SettingsView: View {
                 }
             case .appearance:
                 SettingsSectionCard(SettingsCopy.text("Estilo", "Style", "Estilo")) { StylePicker() }
+                SettingsSectionCard(L("playerLayout")) { PlayerLayoutPicker() }
                 SettingsSectionCard(SettingsCopy.text("Fundo dos Ajustes", "Settings background", "Fondo de los ajustes")) { SettingsScenePicker() }
                 SettingsSectionCard(L("theme")) { ThemeSettings() }
                 SettingsSectionCard(L("closedLayout")) { ClosedLayoutSettings() }

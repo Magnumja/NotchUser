@@ -35,6 +35,14 @@ enum NusyReplyLayout {
         case .lead: return .systemFont(ofSize: 15, weight: .semibold)
         }
     }
+    /// A worked answer ("12 vezes 8 = 96"): what was asked, and the result that is the point of it.
+    static func result(_ line: String) -> (head: String, value: String)? {
+        guard line.count <= 60, let r = line.range(of: #"\s=\s(?=\S[^=]{0,24}$)"#, options: [.regularExpression, .backwards]) else { return nil }
+        let head = String(line[..<r.lowerBound]), value = String(line[r.upperBound...])
+        return head.isEmpty ? nil : (head, value)
+    }
+    /// The result stands out: bigger, with digits that don't shift.
+    static let resultFont = NSFont.monospacedDigitSystemFont(ofSize: 21, weight: .bold)
     static func styled(_ text: String) -> NSAttributedString {
         let out = NSMutableAttributedString(), paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byWordWrapping
@@ -43,6 +51,11 @@ enum NusyReplyLayout {
         for (n, l) in all.enumerated() {
             // The lead and what follows it are one paragraph.
             let joint = l.role == .lead ? " " : n < all.count - 1 ? "\n" : ""
+            if l.role == .only, let r = result(l.line) {
+                out.append(NSAttributedString(string: r.head + " = ", attributes: [.font: font(l.role), .paragraphStyle: paragraph]))
+                out.append(NSAttributedString(string: r.value + joint, attributes: [.font: resultFont, .paragraphStyle: paragraph]))
+                continue
+            }
             out.append(NSAttributedString(string: l.line + joint, attributes: [.font: font(l.role), .paragraphStyle: paragraph]))
         }
         return out

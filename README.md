@@ -90,6 +90,33 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
 
+## New in 1.12
+
+**Two new players, pick the one you like.** **Studio**, the new default, puts the cover big on the left, with the progress drawn as a waveform you can click or drag to seek. **Cinematic** spreads the cover across the right side, melting into the black with no hard edge, with a big title and an ivory play button. The player you had stays as **Classic**. Choose in **Settings → Appearance → Player layout**: the notch opens to show it, and your music never stops.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="Assets/screens/player-studio.png" width="400" alt="The Studio player: big cover on the left, title, artist, a waveform progress bar and the controls"><br><sub><b>Studio</b></sub></td>
+    <td align="center"><img src="Assets/screens/player-cinematic.png" width="400" alt="The Cinematic player: big title on the left, the cover fading into the black on the right, a thin progress line and an ivory play button"><br><sub><b>Cinematic</b></sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="Assets/screens/player-layouts.png" width="720" alt="Settings, Player layout: three cards with a small drawing of Studio, Cinematic and Classic">
+</p>
+
+**Also:**
+
+- **Nusy shows its last answer again.** Missed the bubble? "Show the last answer", or Nusy's menu, brings it back for 15 minutes, read again without asking the AI or running anything twice. The result of a sum stands out in big digits.
+- **"What can I ask?"** Type **?** in the command bar, or pick it in the notch menu, for three examples that fit what's playing right now.
+- **Answer an agent from the keyboard:** ⌃⌥↩ allows and ⌃⌥⌫ denies the request the notch is showing, never another one.
+- **Quiet in full screen.** While a movie or a game fills the screen, the notch stays black; hover it and it's all there.
+- **A tidier Agents page.** Finished tasks clear themselves in about a minute and a half, the space below shows the plan's next steps, and only a failure waits for you to close it.
+- **One rhythm everywhere.** Every movement in the notch follows your Motion setting; Minimal and Reduce Motion turn them into short fades. Switching tabs slides without a blur, and the tab highlight glides along.
+- **Easier to read.** Frosted glass behind the text, brighter ✦ and ··· buttons on each side of the camera, Awake, Lock and Note spelled out, long titles that roll by on their own, and links on the shelf named after what they point to.
+- **Lighter at rest.** The microphone light now waits for macOS to say something changed instead of asking every second, and it reacts faster.
+- **The notch menu opens whole,** below the menu bar, instead of hiding its top behind a scroll arrow.
+
 ## Also new in 1.11
 
 Besides [Nusy](#meet-nusy-the-assistant-that-lives-in-your-notch):

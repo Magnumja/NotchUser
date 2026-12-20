@@ -102,6 +102,8 @@ final class Settings: ObservableObject {
         var title: String { L("backdrop." + rawValue) }
     }
     @Published var backdrop: Backdrop { didSet { d.set(backdrop.rawValue, forKey: "backdrop") } }
+    /// How the music player is organized (Studio, Cinematic or the classic one): see PlayerLayout.
+    @Published var playerLayout: PlayerLayout { didSet { d.set(playerLayout.rawValue, forKey: PlayerLayout.key) } }
     /// The color of the waves, halo and highlights: nil follows the album.
     @Published var settingsScene: Scene { didSet { d.set(settingsScene.rawValue, forKey: "settingsScene") } }
     @Published var accentHex: String? { didSet { d.set(accentHex, forKey: "accentHex") } }
@@ -170,6 +172,8 @@ final class Settings: ObservableObject {
     @Published var motionSpeed: Double { didSet { d.set(motionSpeed, forKey: "motionSpeed") } }
     /// The closed notch leans toward the cursor as it gets close.
     @Published var magnetism: Bool { didSet { d.set(magnetism, forKey: "magnetism") } }
+    /// Something in full screen (a film, a game) on the notch's display: the closed notch is only black.
+    @Published var quietInFullscreen: Bool { didSet { d.set(quietInFullscreen, forKey: "quietInFullscreen") } }
     /// Size of the open notch, 0.85 ... 1.25 (the closed one always matches the hardware).
     @Published var notchScale: Double { didSet { d.set(notchScale, forKey: "notchScale") } }
     /// Width of the pieces that stick out of the closed notch, 0.7 ... 1.6.
@@ -284,6 +288,7 @@ final class Settings: ObservableObject {
         motion = Motion(rawValue: d.string(forKey: "motion") ?? "") ?? .fluid
         motionSpeed = d.object(forKey: "motionSpeed") as? Double ?? 1
         magnetism = d.object(forKey: "magnetism") as? Bool ?? true
+        quietInFullscreen = d.object(forKey: "quietInFullscreen") as? Bool ?? true
         notchScale = d.object(forKey: "notchScale") as? Double ?? 1
         sideScale = d.object(forKey: "sideScale") as? Double ?? 1
         gesturesEnabled = d.bool(forKey: "gesturesEnabled")
@@ -303,6 +308,8 @@ final class Settings: ObservableObject {
         pagesEnabled = d.object(forKey: "pagesEnabled") as? Bool ?? true
         checkUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
         backdrop = Backdrop(rawValue: d.string(forKey: "backdrop") ?? "") ?? .album
+        // Nothing stored (or something this version doesn't know): Studio, without writing anything.
+        playerLayout = PlayerLayout.stored(d.string(forKey: PlayerLayout.key))
         accentHex = d.string(forKey: "accentHex")
         // The earlier mascot lived in a side slot: whoever had it on gets Nusy on that side.
         let hadMascot = (left: d.string(forKey: "closedLeft") == "mascot", right: d.string(forKey: "closedRight") == "mascot")
@@ -411,10 +418,16 @@ enum Strings {
         "untilOff": ["en": "Until I turn it off", "pt": "Até eu desligar", "es": "Hasta que lo apague"],
         "lockScreen": ["en": "Lock screen", "pt": "Bloquear tela", "es": "Bloquear pantalla"],
         "quickNote": ["en": "Quick note", "pt": "Nota rápida", "es": "Nota rápida"],
+        "chip.awake": ["en": "Awake", "pt": "Acordado", "es": "Despierto"],
+        "chip.lock": ["en": "Lock", "pt": "Bloquear", "es": "Bloquear"],
+        "chip.note": ["en": "Note", "pt": "Nota", "es": "Nota"],
+        "planNext": ["en": "Plan", "pt": "Plano", "es": "Plan"],
         "quickNoteHint": ["en": "Write here… it's saved as you type. Esc closes.", "pt": "Escreva aqui… salva enquanto você digita. Esc fecha.", "es": "Escribe aquí… se guarda mientras escribes. Esc cierra."],
         "toNotes": ["en": "To Notes", "pt": "Para o Notas", "es": "A Notas"],
         "clear": ["en": "Clear", "pt": "Limpar", "es": "Borrar"],
         "runShortcut": ["en": "Run “%@”", "pt": "Rodar “%@”", "es": "Ejecutar “%@”"],
+        "shareShelfAll": ["en": "Share all (%ld)…", "pt": "Compartilhar todos (%ld)…", "es": "Compartir todos (%ld)…"],
+        "shareShelfSelected": ["en": "Share selection (%ld)…", "pt": "Compartilhar seleção (%ld)…", "es": "Compartir selección (%ld)…"],
         "shareShelf": ["en": "AirDrop or share", "pt": "AirDrop ou compartilhar", "es": "AirDrop o compartir"],
         "addonCommand": ["en": "Command bar (⌃⌥K)", "pt": "Barra de comandos (⌃⌥K)", "es": "Barra de comandos (⌃⌥K)"],
         "addonCommandHint": ["en": "Type or say what you want: “open spotify”, “timer 10 min”, “next”, “note call John”. ⌃⌥K twice to speak.",
@@ -870,6 +883,8 @@ enum Strings {
         "openToControl": ["en": "Open %@ to control it", "pt": "Abra %@ para controlar", "es": "Abre %@ para controlarlo"],
         // Shelf item menu
         "text": ["en": "Text", "pt": "Texto", "es": "Texto"],
+        "shelfLinkNamed": ["en": "Link: %@, on %@", "pt": "Link: %@, em %@", "es": "Enlace: %@, en %@"],
+        "shelfLinkSite": ["en": "Link: %@", "pt": "Link: %@", "es": "Enlace: %@"],
         "open": ["en": "Open", "pt": "Abrir", "es": "Abrir"],
         "openN": ["en": "Open %ld items", "pt": "Abrir %ld itens", "es": "Abrir %ld elementos"],
         "copyText": ["en": "Copy text", "pt": "Copiar texto", "es": "Copiar texto"],
@@ -1009,6 +1024,10 @@ enum Strings {
         "page.main": ["en": "Music", "pt": "Música", "es": "Música"],
         "page.shelf": ["en": "Files", "pt": "Arquivos", "es": "Archivos"],
         "page.activities": ["en": "Agents", "pt": "Agentes", "es": "Agentes"],
+        "agentsTotalOne": ["en": "%ld activity", "pt": "%ld atividade", "es": "%ld actividad"],
+        "agentsTotalMany": ["en": "%ld activities", "pt": "%ld atividades", "es": "%ld actividades"],
+        "agentsPendingOne": ["en": "%ld waiting for your answer", "pt": "%ld aguardando sua resposta", "es": "%ld esperando tu respuesta"],
+        "agentsPendingMany": ["en": "%ld waiting for your answer", "pt": "%ld aguardando sua resposta", "es": "%ld esperando tu respuesta"],
         "volume": ["en": "Volume", "pt": "Volume", "es": "Volumen"],
         "lyricsPlain": ["en": "Not synced", "pt": "Sem sincronia", "es": "Sin sincronizar"],
         "lyricsMissing": ["en": "No synced lyrics for this song", "pt": "Sem letra sincronizada pra esta música", "es": "No hay letra sincronizada para esta canción"],
@@ -1090,6 +1109,7 @@ enum Strings {
                 "es": "Pasa el ratón por el notch para abrirlo. Haz clic derecho para ver opciones y Ajustes."],
         "next": ["en": "Continue", "pt": "Continuar", "es": "Continuar"],
         "back": ["en": "Back", "pt": "Voltar", "es": "Atrás"],
+        "seeAllActivities": ["en": "See all %ld activities", "pt": "Ver as %ld atividades", "es": "Ver las %ld actividades"],
         "featuresTitle": ["en": "What it does", "pt": "O que ele faz", "es": "Qué hace"],
         "featMusic": ["en": "Music in the notch", "pt": "Música no notch", "es": "Música en el notch"],
         "featMusicDesc": ["en": "Hover the notch: cover, progress and controls for Spotify, Apple Music and the browser.",
@@ -1124,23 +1144,63 @@ enum Strings {
         // Appearance
         "appearance": ["en": "Appearance", "pt": "Aparência", "es": "Apariencia"],
         "style.basic": ["en": "Basic", "pt": "Básico", "es": "Básico"],
+        "playerLayout": ["en": "Player layout", "pt": "Layout do player", "es": "Diseño del reproductor"],
+        "layout.studio": ["en": "Studio", "pt": "Studio", "es": "Studio"],
+        "layout.cinematic": ["en": "Cinematic", "pt": "Cinematic", "es": "Cinematic"],
+        "layout.classic": ["en": "Classic", "pt": "Clássico", "es": "Clásico"],
+        "layoutHint.studio": ["en": "Cover up front, compact controls and a wave for progress.",
+                              "pt": "Capa em destaque, controles compactos e progresso em onda.",
+                              "es": "Portada destacada, controles compactos y progreso en onda."],
+        "layoutHint.cinematic": ["en": "A wide picture and the playback controls up front.",
+                                 "pt": "Imagem panorâmica e controles de reprodução em destaque.",
+                                 "es": "Imagen panorámica y controles de reproducción destacados."],
+        "layoutHint.classic": ["en": "The player as it always was: small cover, title and controls in a pill.",
+                               "pt": "O player de sempre: capa pequena, título e controles numa cápsula.",
+                               "es": "El reproductor de siempre: portada pequeña, título y controles en una cápsula."],
+        "layoutWaveNote": ["en": "The wave is drawn from the song's name, not from its audio.",
+                           "pt": "A onda é desenhada a partir do nome da música, não do áudio.",
+                           "es": "La onda se dibuja a partir del nombre de la canción, no del audio."],
+        "progress": ["en": "Song position", "pt": "Posição da música", "es": "Posición de la canción"],
+        "progressOf": ["en": "of", "pt": "de", "es": "de"],
+        "demoTrack": ["en": "Example song", "pt": "Música de exemplo", "es": "Canción de ejemplo"],
         "style.elevated": ["en": "Elevated", "pt": "Elevado", "es": "Elevado"],
         "style.glass": ["en": "Glass", "pt": "Vidro", "es": "Cristal"],
-        "styleHint": ["en": "Elevated: depth, a glow under the notch and a cover that tilts toward the mouse. Glass: Liquid Glass with waves that follow the music.",
-                      "pt": "Elevado: profundidade, um brilho sob o notch e a capa que inclina na direção do mouse. Vidro: Liquid Glass com ondas que seguem a música.",
-                      "es": "Elevado: profundidad, un brillo bajo el notch y una portada que se inclina hacia el ratón. Cristal: Liquid Glass con ondas que siguen la música."],
+        "styleHint.basic": ["en": "The simplest look: clean, with no depth or extra glow.",
+                            "pt": "O visual mais simples: limpo, sem profundidade nem brilhos extras.",
+                            "es": "El aspecto más simple: limpio, sin profundidad ni brillos extra."],
+        "styleHint.elevated": ["en": "Depth, a glow under the notch and a cover that tilts toward the mouse.",
+                               "pt": "Profundidade, um brilho sob o notch e a capa que inclina na direção do mouse.",
+                               "es": "Profundidad, un brillo bajo el notch y una portada que se inclina hacia el ratón."],
+        "styleHint.glass": ["en": "Liquid Glass, with waves that follow the music.",
+                            "pt": "Liquid Glass, com ondas que seguem a música.",
+                            "es": "Liquid Glass, con ondas que siguen la música."],
         // Motion and size
         "motion": ["en": "Motion", "pt": "Movimento", "es": "Movimiento"],
         "motion.minimal": ["en": "Minimal", "pt": "Mínima", "es": "Mínima"],
         "motion.calm": ["en": "Calm", "pt": "Suave", "es": "Suave"],
         "motion.fluid": ["en": "Fluid", "pt": "Fluida", "es": "Fluida"],
         "motion.lively": ["en": "Lively", "pt": "Viva", "es": "Viva"],
-        "motionHint": ["en": "Fluid: the notch spreads out of the bezel first and then drops down, and slips back in when it closes. Lively: the same with more bounce and a ripple when something arrives.",
-                       "pt": "Fluida: o notch se espalha pra fora da borda primeiro e depois desce, e volta pra dentro quando fecha. Viva: o mesmo, com mais elasticidade e uma onda quando algo chega.",
-                       "es": "Fluida: el notch se extiende fuera del borde primero y luego baja, y vuelve a entrar al cerrarse. Viva: lo mismo con más rebote y una onda cuando llega algo."],
+        "motionHint.minimal": ["en": "Only short fades, nothing slides or bounces.",
+                               "pt": "Só transições curtas: nada desliza nem balança.",
+                               "es": "Solo fundidos cortos: nada se desliza ni rebota."],
+        "motionHint.calm": ["en": "Gentle movement, with almost no bounce.",
+                            "pt": "Movimento delicado, quase sem balanço.",
+                            "es": "Movimiento delicado, casi sin rebote."],
+        "motionHint.fluid": ["en": "The notch spreads out of the bezel, then drops down, and slips back in when it closes.",
+                             "pt": "O notch se espalha pra fora da borda, depois desce, e volta pra dentro quando fecha.",
+                             "es": "El notch se extiende fuera del borde, luego baja, y vuelve a entrar al cerrarse."],
+        "motionHint.lively": ["en": "Like Fluid, with more bounce and a ripple when something arrives.",
+                              "pt": "Como a Fluida, com mais elasticidade e uma onda quando algo chega.",
+                              "es": "Como Fluida, con más rebote y una onda cuando llega algo."],
         "motionSpeed": ["en": "Speed", "pt": "Velocidade", "es": "Velocidad"],
         "slower": ["en": "Slower", "pt": "Mais lento", "es": "Más lento"],
         "faster": ["en": "Faster", "pt": "Mais rápido", "es": "Más rápido"],
+        "quietInFullscreen": ["en": "Discreet in full screen", "pt": "Discreto em tela cheia", "es": "Discreto en pantalla completa"],
+        "quietInFullscreenHint": ["en": "Closed, the notch goes all black. Hovering still opens it.",
+                                  "pt": "Fechado, o notch fica todo preto. Passar o mouse ainda abre.",
+                                  "es": "Cerrado, el notch queda todo negro. Pasar el ratón aún lo abre."],
+        "moveUp": ["en": "Move up", "pt": "Mover para cima", "es": "Subir"],
+        "moveDown": ["en": "Move down", "pt": "Mover para baixo", "es": "Bajar"],
         "magnetism": ["en": "The notch leans toward the cursor as it gets close", "pt": "O notch se estica na direção do mouse quando ele chega perto",
                       "es": "El notch se estira hacia el ratón cuando se acerca"],
         "reduceMotionOn": ["en": "Reduce Motion is on in Accessibility, so the notch only fades.",
@@ -2235,6 +2295,10 @@ final class Activities: ObservableObject {
     private var seen: Set<String> = []
     /// Finished activities stay until the notch has shown them, then leave shortly after.
     private let keepUnseen: TimeInterval = 600, keepSeen: TimeInterval = 9
+    /// A task done well needs no keeping: long enough to see it finish, then the list is the work in progress.
+    /// (Failures and updates keep the longer stay: they ask for something.)
+    private let keepDone: TimeInterval = 90
+    private func stay(_ a: Activity) -> TimeInterval { a.state == .done && !a.isUpdate ? keepDone : keepUnseen }
 
     private let devTasks = DevTasks()
 
@@ -2293,7 +2357,7 @@ final class Activities: ObservableObject {
         for a in new {
             if !a.finished { seen.remove(a.id); expiry.removeValue(forKey: a.id)?.cancel() }
             else if expiry[a.id] == nil {
-                expire(a.id, after: keepUnseen - now.timeIntervalSince(a.updated ?? now))
+                expire(a.id, after: stay(a) - now.timeIntervalSince(a.updated ?? now))
             }
         }
         if new != items { items = new }
@@ -2330,6 +2394,8 @@ final class Activities: ObservableObject {
     }
 
     var waiting: Bool { items.contains { $0.state == .waiting } }
+    /// How many wait for an answer, the rows below the first three included.
+    var pendingCount: Int { AgentsBadge.pending(items) }
 
     var onAnswered: (() -> Void)?
 
@@ -2356,7 +2422,7 @@ final class Activities: ObservableObject {
 
     func dismiss(_ a: Activity) {
         ActivityFiles.remove(a.id)
-        withAnimation(.spring(response: 0.35)) { items.removeAll { $0.id == a.id } }
+        withAnimation(NotchMoves.change) { items.removeAll { $0.id == a.id } }
     }
 
     func activate(_ a: Activity) {
@@ -3530,20 +3596,119 @@ enum AgentHooks {
 
 // MARK: - Shelf (files, links and text parked in the notch)
 
+// MARK: - Shelf link labels
+/// What a parked link is called, worked out on the Mac from the address alone (no network): an issue or
+/// pull request on GitHub is "Repo #142", another page a readable part of its path, a site's home (or an
+/// opaque path) its domain. Queries, fragments and tokens never make it into a label; the address itself
+/// stays whole for opening, copying, sharing and dragging.
+enum ShelfLink {
+    /// The site, without "www.".
+    static func domain(_ value: String) -> String {
+        guard let host = URL(string: value)?.host?.lowercased(), !host.isEmpty else { return value }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// What the link points at, for its picture: an issue, a pull request, or any other page.
+    enum Kind: Equatable { case issue, pull, page }
+
+    /// On GitHub or GitLab: owner, repo, and the kind and number when it is an issue or a pull request.
+    private static func repoRef(_ url: URL) -> (owner: String, repo: String, kind: Kind?, number: Int?)? {
+        guard let host = url.host?.lowercased() else { return nil }
+        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        let parts = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        guard site == "github.com" || site == "gitlab.com", parts.count >= 2 else { return nil }
+        // gitlab puts a "-" before the kind: group/repo/-/issues/7
+        let rest = Array(parts.dropFirst(2).drop { $0 == "-" })
+        let kinds: [String: Kind] = ["issues": .issue, "discussions": .issue, "pull": .pull, "pulls": .pull, "merge_requests": .pull]
+        if rest.count >= 2, let k = kinds[rest[0]], let n = Int(rest[1]) { return (parts[0], parts[1], k, n) }
+        return (parts[0], parts[1], rest.isEmpty ? .page : nil, nil)
+    }
+
+    static func kind(_ value: String) -> Kind {
+        guard let url = URL(string: value), let ref = repoRef(url), let k = ref.kind, ref.number != nil else { return .page }
+        return k
+    }
+
+    /// A name split so a trailing number ("NotchUser" + " #142") can stay whole while the rest is cut short.
+    static func split(_ title: String) -> (head: String, number: String?) {
+        guard let r = title.range(of: #"\s#\d+$"#, options: .regularExpression), r.lowerBound > title.startIndex else { return (title, nil) }
+        return (String(title[..<r.lowerBound]), String(title[r]))
+    }
+
+    static func label(_ value: String) -> String {
+        guard let url = URL(string: value), url.host != nil else { return value }
+        let site = domain(value)
+        let parts = url.pathComponents.filter { $0 != "/" && !$0.isEmpty }
+        if let ref = repoRef(url) {
+            if let n = ref.number { return "\(ref.repo) #\(n)" }
+            if ref.kind == .page { return ref.owner + "/" + ref.repo }
+        }
+        // The last part of the path that reads like words.
+        for part in parts.reversed() {
+            if let words = readable(part) { return words }
+        }
+        return site
+    }
+
+    /// A path part as words ("how-to_install.html" -> "How to install"), or nil when it is an id, a hash
+    /// or a token.
+    static func readable(_ part: String) -> String? {
+        var t = part
+        for ext in [".html", ".htm", ".php", ".aspx", ".asp", ".jsp"] where t.lowercased().hasSuffix(ext) { t = String(t.dropLast(ext.count)) }
+        t = t.replacingOccurrences(of: "[-_+.]+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        // Words that say nothing about which page it is.
+        let generic: Set<String> = ["view", "edit", "index", "home", "default", "main", "show", "page", "file", "files", "open", "share", "watch", "read"]
+        if generic.contains(t.lowercased()) { return nil }
+        let letters = t.filter(\.isLetter).count, digits = t.filter(\.isNumber).count
+        guard letters >= 3, digits <= letters else { return nil }
+        // One long run with no spaces and no vowels, or letters and digits mixed through: an id, not a name.
+        let words = t.split(separator: " ")
+        if words.contains(where: { $0.count > 24 }) { return nil }
+        if !t.lowercased().contains(where: { "aeiouyáéíóúàâêôãõç".contains($0) }) { return nil }
+        if words.count == 1, digits > 0, t.count >= 12 { return nil }
+        let short = t.count > 60 ? String(t.prefix(59)) + "…" : t
+        return short.prefix(1).uppercased() + short.dropFirst()
+    }
+
+    /// A name that came with a dragged link (a browser's page title), if it is one worth showing.
+    static func cleanTitle(_ raw: String?, for value: String) -> String? {
+        guard let raw else { return nil }
+        let one = raw.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        guard !one.isEmpty, one != value, URL(string: one)?.scheme == nil || one.contains(" ") else { return nil }
+        return one.count > 120 ? String(one.prefix(119)) + "…" : one
+    }
+}
+// END Shelf link labels
+
 struct ShelfEntry: Codable, Hashable, Identifiable {
     enum Kind: String, Codable { case file, link, text }
     var id = UUID()
     var kind: Kind
     var value: String  // file path, URL string, or the text itself
+    /// A link's own name when the drag brought one (a page title). Entries saved before have none.
+    var label: String? = nil
 
     var title: String {
         switch kind {
         case .file: return (value as NSString).lastPathComponent
-        case .link: return URL(string: value)?.host ?? value
+        case .link: return label ?? ShelfLink.label(value)
         case .text:
             let firstLine = value.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: .newlines).first
             return firstLine.flatMap { $0.isEmpty ? nil : $0 } ?? L("text")
         }
+    }
+
+    /// Under a link's name, its site; nothing when the name already is the site.
+    var subtitle: String? {
+        guard kind == .link else { return nil }
+        let site = ShelfLink.domain(value)
+        return site == title ? nil : site
+    }
+
+    /// What VoiceOver says.
+    var spokenName: String {
+        guard kind == .link else { return title }
+        return subtitle.map { L("shelfLinkNamed", title, $0) } ?? L("shelfLinkSite", title)
     }
 
     /// What is handed over when the entry is dragged out or copied.
@@ -3607,22 +3772,18 @@ final class ClipboardHistory {
 }
 
 final class Shelf: ObservableObject {
-    /// AirDrop first, since that's what a shelf is for; the other ways to share come along.
-    func share(_ entries: [ShelfEntry]) {
-        let things: [Any] = entries.map { e -> Any in
-            switch e.kind {
-            case .file: return URL(fileURLWithPath: e.value)
-            case .link: return URL(string: e.value) ?? e.value
-            case .text: return e.value
-            }
-        }
-        guard !things.isEmpty else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        if let airdrop = NSSharingService(named: .sendViaAirDrop), airdrop.canPerform(withItems: things) {
-            airdrop.perform(withItems: things)
-        } else if let mail = NSSharingService(named: .composeMessage) {
-            mail.perform(withItems: things)
-        }
+    var shareEntries: [ShelfEntry] {
+        selection.isEmpty ? items : items.filter { selection.contains($0.id) }
+    }
+
+    var shareTitle: String {
+        L(selection.isEmpty ? "shareShelfAll" : "shareShelfSelected", shareEntries.count)
+    }
+
+    /// What the trash does: the selection, or the whole shelf.
+    var trashTitle: String { Self.trashTitle(selected: selection.count) }
+    static func trashTitle(selected: Int) -> String {
+        selected > 0 ? L("removeSelected", selected) : L("clearShelf")
     }
 
     @Published private(set) var items: [ShelfEntry] = []
@@ -3695,7 +3856,11 @@ final class Shelf: ObservableObject {
 
     func copy(_ entries: [ShelfEntry]) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects(entries.map(\.pasteboardWriter))
+        if entries.count > 1, entries.allSatisfy({ $0.kind == .text }) {
+            NSPasteboard.general.setString(entries.map(\.value).joined(separator: "\n\n"), forType: .string)
+        } else {
+            NSPasteboard.general.writeObjects(entries.map(\.pasteboardWriter))
+        }
     }
 
     func airDrop(_ entries: [ShelfEntry]) {
@@ -3737,6 +3902,7 @@ final class Shelf: ObservableObject {
     }
 
     static let dropTypes: [UTType] = [.fileURL, .url, .utf8PlainText, .plainText]
+    static let urlNameType = "public.url-name"
 
     /// Files stay files; a dragged link or a text that is just a URL becomes a link; anything else is text.
     func accept(_ providers: [NSItemProvider]) -> Bool {
@@ -3751,9 +3917,17 @@ final class Shelf: ObservableObject {
                 }
             } else if p.canLoadObject(ofClass: URL.self) {
                 took = true
+                // Browsers send the page's title along as public.url-name; when it is there, it names the link.
+                let named = p.hasItemConformingToTypeIdentifier(Self.urlNameType)
                 _ = p.loadObject(ofClass: URL.self) { url, _ in
                     guard let url else { return }
-                    add(url.isFileURL ? ShelfEntry(kind: .file, value: url.path) : ShelfEntry(kind: .link, value: url.absoluteString))
+                    if url.isFileURL { add(ShelfEntry(kind: .file, value: url.path)); return }
+                    let value = url.absoluteString
+                    guard named else { add(ShelfEntry(kind: .link, value: value)); return }
+                    p.loadItem(forTypeIdentifier: Self.urlNameType) { item, _ in
+                        let raw = (item as? String) ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+                        add(ShelfEntry(kind: .link, value: value, label: ShelfLink.cleanTitle(raw, for: value)))
+                    }
                 }
             } else if p.canLoadObject(ofClass: String.self) {
                 took = true
@@ -4277,20 +4451,82 @@ final class MicMonitor: ObservableObject {
     func update() {
         timer?.invalidate()
         timer = nil
+        stopListening()
         guard Settings.shared.micEnabled else {
             if inUse { inUse = false }
             return
         }
+        // CoreAudio says when something changes: the input, its mute, who records from it. Asking every
+        // second meant, with Nusy listening, a round trip to the audio server for every app, all day.
+        startListening()
         refresh()
-        // Once a second is plenty for a status light, and costs nothing measurable.
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.refresh() }
-        t.tolerance = 0.3
+        // Only a safety net now, for anything that changed without saying so.
+        let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in self?.refresh() }
+        t.tolerance = 3
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
+    private var listeners: [(object: AudioObjectID, address: AudioObjectPropertyAddress, block: AudioObjectPropertyListenerBlock)] = []
+    private var lookPending = false
+
+    private func listen(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) {
+        var a = address(selector, scope)
+        guard AudioObjectHasProperty(object, &a) else { return }
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.changed() }
+        if AudioObjectAddPropertyListenerBlock(object, &a, DispatchQueue.main, block) == noErr { listeners.append((object, a, block)) }
+    }
+
+    private func stopListening() {
+        for l in listeners {
+            var a = l.address
+            AudioObjectRemovePropertyListenerBlock(l.object, &a, DispatchQueue.main, l.block)
+        }
+        listeners.removeAll()
+    }
+
+    private func startListening() {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        listen(system, kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal)
+        if #available(macOS 14.2, *) {
+            listen(system, kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal)
+            for p in processes() { listen(p, kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal) }
+        }
+        if let d = inputDevice() {
+            listen(d, kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal)
+            listen(d, kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
+        }
+    }
+
+    /// A burst of changes (an app starting to record says several things at once) is one look.
+    /// The input or the apps may be new: the listening is set up again for them.
+    private func changed() {
+        guard !lookPending else { return }
+        lookPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            guard let self else { return }
+            self.lookPending = false
+            guard Settings.shared.micEnabled else { return }
+            self.stopListening()
+            self.startListening()
+            self.refresh()
+        }
+    }
+
     private func address(_ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    /// Every process the audio server knows about (macOS 14.2 and later).
+    @available(macOS 14.2, *)
+    private func processes() -> [AudioObjectID] {
+        var a = address(kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal)
+        var size: UInt32 = 0
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return [] }
+        var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
+        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &list) == noErr else { return [] }
+        return list
     }
 
     private func inputDevice() -> AudioObjectID? {
@@ -4318,12 +4554,8 @@ final class MicMonitor: ObservableObject {
     /// any use counts, as before.
     private func othersUseInput() -> Bool {
         guard #available(macOS 14.2, *) else { return true }
-        var a = address(kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal)
-        var size: UInt32 = 0
-        let system = AudioObjectID(kAudioObjectSystemObject)
-        guard AudioObjectGetPropertyDataSize(system, &a, 0, nil, &size) == noErr, size > 0 else { return true }
-        var list = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(system, &a, 0, nil, &size, &list) == noErr else { return true }
+        let list = processes()
+        guard !list.isEmpty else { return true }
         let me = getpid()
         return list.contains { p in
             var pid: pid_t = 0, running: UInt32 = 0
@@ -5339,6 +5571,93 @@ final class Lyrics: ObservableObject {
     }
 }
 
+// MARK: - Approval keys
+/// ⌃⌥↩ and ⌃⌥⌫ answer the request a notch presents with its buttons, never one behind it: what is
+/// first on screen, once it has been first for a moment. Screens that disagree answer nothing.
+enum ApprovalTarget {
+    static func key(_ a: Activity) -> String { a.id + "\u{1}" + (a.question ?? "") }
+
+    /// Held (the pointer is in the open notch): only what was listed when it came in, in the same places.
+    static func listed(held: [String]?, items: [Activity]) -> [Activity] {
+        held.map { ids in ids.compactMap { id in items.first { $0.id == id } } } ?? items
+    }
+
+    /// Requests asked since the pointer came in, for the cards below; a row on screen answers in place.
+    static func incoming(held: [String]?, heldAsked: Set<String>, items: [Activity], inPlace: Set<String>) -> [Activity] {
+        guard held != nil else { return [] }
+        return Array(items.filter { $0.state == .waiting && !heldAsked.contains(key($0)) && !inPlace.contains($0.id) }.prefix(2))
+    }
+
+    /// The allow/deny requests one notch shows right now, top to bottom (as `key`s). Open: the rows in
+    /// view, then the cards below. Closed: the badge it shows, if that's a request. Under the mirror,
+    /// a notice or a reply, none.
+    static func presented(expanded: Bool, hidden: Bool, rowsOnScreen: Bool, rows: [Activity], incoming: [Activity], closedTop: Activity?) -> [String] {
+        guard !hidden else { return [] }
+        let shown = expanded ? (rowsOnScreen ? rows : []) + incoming : closedTop.map { [$0] } ?? []
+        return shown.filter { $0.state == .waiting && !$0.isChoice }.map(key)
+    }
+
+    /// One notch's first request and since when it has been first.
+    struct Panel: Equatable {
+        var expanded = false
+        var first: String?
+        var since = Date.distantPast
+    }
+
+    static func track(_ panel: inout Panel, expanded: Bool, order: [String], now: Date) {
+        panel.expanded = expanded
+        if panel.first != order.first { panel.first = order.first; panel.since = now }
+    }
+
+    static func target(_ panels: [Panel], items: [Activity], now: Date) -> Activity? {
+        // An open notch is where the eyes are; closed ones count only when none is open.
+        let open = panels.filter(\.expanded)
+        let looking = open.isEmpty ? panels : open
+        let firsts = Set(looking.compactMap(\.first))
+        guard firsts.count == 1, let first = firsts.first,
+              let a = items.first(where: { key($0) == first }), a.state == .waiting, !a.isChoice else { return nil }
+        // Armed like its buttons: first on every screen that shows it, for long enough.
+        let armed = looking.allSatisfy { $0.first != first || now.timeIntervalSince($0.since) >= a.armDelay }
+        return armed ? a : nil
+    }
+}
+
+/// More activities than rows, with a request among them: "+N" pages through the rest while every
+/// request keeps its slot (and its buttons). Page 0 is the usual composition. With requests in every
+/// row the pages go through all of them instead, and Back brings the requests back.
+enum ActivityBrowse {
+    private static func split<T>(_ all: [T], rows: Int, pinned: (T) -> Bool) -> (head: [T], keep: Set<Int>, rest: [T], free: Int) {
+        let head = Array(all.prefix(rows))
+        var keep = Set(head.indices.filter { pinned(head[$0]) })
+        if keep.count >= rows { keep = [] }
+        let rest = head.indices.filter { !keep.contains($0) }.map { head[$0] } + Array(all.dropFirst(rows))
+        return (head, keep, rest, max(1, rows - keep.count))
+    }
+
+    static func pageCount<T>(_ all: [T], rows: Int, pinned: (T) -> Bool) -> Int {
+        guard rows > 0, all.count > rows else { return 1 }
+        let s = split(all, rows: rows, pinned: pinned)
+        return (s.rest.count + s.free - 1) / s.free
+    }
+
+    /// Slot by slot; an empty slot (the last page) stays empty so nothing below it moves up.
+    static func rows<T>(_ all: [T], rows: Int, page: Int, pinned: (T) -> Bool) -> [T?] {
+        guard rows > 0 else { return [] }
+        let s = split(all, rows: rows, pinned: pinned)
+        let p = page % pageCount(all, rows: rows, pinned: pinned)
+        var next = s.rest.dropFirst(p * s.free).prefix(s.free).makeIterator()
+        return (0..<min(rows, all.count)).map { s.keep.contains($0) ? Optional(s.head[$0]) : next.next() }
+    }
+
+    /// What is still after this page.
+    static func remaining<T>(_ all: [T], rows: Int, page: Int, pinned: (T) -> Bool) -> Int {
+        guard rows > 0, all.count > rows else { return 0 }
+        let s = split(all, rows: rows, pinned: pinned)
+        return max(0, s.rest.count - (page % pageCount(all, rows: rows, pinned: pinned) + 1) * s.free)
+    }
+}
+// END Approval keys
+
 // MARK: - Notch geometry
 
 final class NotchState: ObservableObject {
@@ -5353,6 +5672,8 @@ final class NotchState: ObservableObject {
     }
     // Set by AppDelegate every tick; they decide what the expanded notch contains.
     @Published var showMedia = false
+    /// The Settings preview of a player layout, with nothing playing: an example song in the player.
+    @Published var demoPlayer = false
     @Published var showShelf = false
     @Published var showLauncher = false
     @Published var launcherTiles = false
@@ -5372,7 +5693,11 @@ final class NotchState: ObservableObject {
     @Published var incoming: [Activity] = []
     /// The requests already up when the pointer came in (or opened from a card since): those may show in place.
     var heldAsked: Set<String> = []
-    static func askKey(_ a: Activity) -> String { a.id + "\u{1}" + (a.question ?? "") }
+    static func askKey(_ a: Activity) -> String { ApprovalTarget.key(a) }
+    /// The first allow/deny request this notch presents, and since when (see ApprovalTarget).
+    var approval = ApprovalTarget.Panel()
+    /// Paging through more activities than rows while a request keeps its place (nil: the usual rows).
+    @Published var browse: Int?
     static let incomingHeader: CGFloat = 22
     static let incomingCard: CGFloat = activityHeight + 10
     /// The cards below the rest, header included; they grow the notch downward only.
@@ -5385,6 +5710,8 @@ final class NotchState: ObservableObject {
     @Published var lyricsMode = false
     /// The lyric line under the closed notch, and the width it needs.
     @Published var lyric: String?
+    /// Something fills this display in full screen: closed, the notch is just the hardware's black.
+    @Published var fullscreen = false
     var lyricWidth: CGFloat = 0
     static let lyricHeight: CGFloat = 22
     @Published var dragging = false      // a file is being dragged somewhere on screen
@@ -5422,6 +5749,7 @@ final class NotchState: ObservableObject {
     @Published var toast: Toast?
     /// The button in the open notch that opens the right-click menu.
     var onMenu: (() -> Void)?
+    var onShare: (([ShelfEntry]) -> Void)?
     /// ✦ in the open notch: close, then the command bar.
     var onAsk: (() -> Void)?
 
@@ -5469,7 +5797,8 @@ final class NotchState: ObservableObject {
     static let maxActivities = 3
     /// "Make a shortcut" while something is carried in: room for "Drop to make a shortcut".
     static let shortcutTargetWidth: CGFloat = 150
-    static let mediaHeight: CGFloat = 124
+    /// The music section: each player layout has its own height (PlayerLayout.mediaHeight).
+    static var mediaHeight: CGFloat { Settings.shared.playerLayout.mediaHeight }
     static let shelfHeight: CGFloat = 78
     /// On a page of its own there's room to see what each file is.
     static let shelfPageHeight: CGFloat = 112
@@ -5514,6 +5843,11 @@ final class NotchState: ObservableObject {
     func choose(_ p: Page) {
         go(to: p)
         UserDefaults.standard.set(p.rawValue, forKey: "notchPage")
+    }
+    /// Resting the pointer on a tab shows that page, but isn't a choice: closing goes back to the chosen one.
+    func peek(_ p: Page) {
+        guard expanded else { return }
+        go(to: p)
     }
     func backToChosen() {
         let chosen = Page(rawValue: UserDefaults.standard.string(forKey: "notchPage") ?? "") ?? .main
@@ -5588,7 +5922,7 @@ final class NotchState: ObservableObject {
     }
     var maxExpandedHeight: CGFloat {
         notchH + chrome + max(Self.mirrorHeight, Self.activityHeight * CGFloat(Self.maxActivities)
-            + Self.focusHeight + Self.mediaHeight + Self.shelfHeight + Self.launcherBigTileRow + 6 + Self.launcherButtonRow + Self.separator * 4)
+            + Self.focusHeight + (PlayerLayout.allCases.map(\.mediaHeight).max() ?? Self.mediaHeight) + Self.shelfHeight + Self.launcherBigTileRow + 6 + Self.launcherButtonRow + Self.separator * 4)
             + Self.incomingHeader + Self.incomingCard * 2
     }
     static let maxExpandedWidth: CGFloat = 560
@@ -5606,6 +5940,30 @@ final class NotchState: ObservableObject {
         guard lyric != nil else { return CGSize(width: base, height: notchH) }
         return CGSize(width: min(max(base, lyricWidth + 44), Self.width), height: notchH + Self.lyricHeight)
     }
+}
+
+/// The notch's everyday movements, from the same Motion setting as opening and closing: "Minimal" (and
+/// Reduce Motion) makes them short fades, "Calm" settles them, "Lively" gives them more bounce, and the
+/// speed setting scales them all. Four kinds, so everything in the notch moves to one rhythm.
+enum NotchMoves {
+    private static func spring(_ response: Double, _ damping: Double) -> Animation {
+        let settings = Settings.shared
+        let s = min(max(settings.motionSpeed, 0.5), 2)
+        switch settings.effectiveMotion {
+        case .minimal: return .easeOut(duration: 0.16)
+        case .calm: return .spring(response: response / s, dampingFraction: min(0.95, damping + 0.08))
+        case .fluid: return .spring(response: response / s, dampingFraction: damping)
+        case .lively: return .spring(response: response / s, dampingFraction: max(0.5, damping - 0.1))
+        }
+    }
+    /// A reply to the hand: hover, press, a drop target lighting up.
+    static var touch: Animation { spring(0.26, 0.75) }
+    /// Something small changing: a state, a badge, a row coming or going.
+    static var change: Animation { spring(0.34, 0.82) }
+    /// A bigger rearrangement: a page, a section, the lyrics.
+    static var settle: Animation { spring(0.46, 0.86) }
+    /// Something arriving with a little life: tiles, a playful pop.
+    static var pop: Animation { spring(0.4, 0.66) }
 }
 
 /// How the notch moves, per Motion setting. Springs get quicker with the speed setting.
@@ -5835,7 +6193,7 @@ struct Rise: ViewModifier {
             .scaleEffect(on ? 1 : 0.96, anchor: .top)
             .onAppear {
                 guard enabled else { return }
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.75).delay(delay)) { shown.value = true }
+                withAnimation(NotchMoves.change.delay(delay)) { shown.value = true }
             }
     }
 }
@@ -7982,7 +8340,7 @@ struct ActivityBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: item.state)
+        .animation(NotchMoves.change, value: item.state)
     }
 }
 
@@ -8018,8 +8376,9 @@ struct ActivityClock: View {
 struct SoftSwap: ViewModifier {
     var amount: CGFloat
     func body(content: Content) -> some View {
+        // No blur: a blurred page is redrawn on every frame of the swap, over the glass and the waves,
+        // and that is what made switching tabs stutter. Fade, a hair of scale and a small drift read as soft.
         content
-            .blur(radius: amount * 10)
             .opacity(1 - amount)
             .scaleEffect(1 - amount * 0.04, anchor: .top)
             .offset(y: amount * -6)
@@ -8065,7 +8424,7 @@ struct QuestionView: View {
                     OptionCard(option: option, picked: picked.value.contains(option.label), multi: item.multi == true,
                                sent: sent.value) { pick(option) }
                         // A short cascade, like the rest of the notch opening.
-                        .transition(.opacity.combined(with: .offset(y: 6)).animation(.spring(response: 0.4).delay(0.04 * Double(i))))
+                        .transition(.opacity.combined(with: .offset(y: 6)).animation(NotchMoves.change.delay(0.04 * Double(i))))
                 }
             }
             HStack {
@@ -8115,11 +8474,11 @@ struct QuestionView: View {
     private func pick(_ option: Activity.Option) {
         guard !sent.value, armed.value else { return }
         if item.multi == true {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) {
+            withAnimation(NotchMoves.change) {
                 if picked.value.contains(option.label) { picked.value.remove(option.label) } else { picked.value.insert(option.label) }
             }
         } else {
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { picked.value = [option.label] }
+            withAnimation(NotchMoves.change) { picked.value = [option.label] }
             send([option.label])
         }
     }
@@ -8179,7 +8538,7 @@ struct OptionCard: View {
         }
         .buttonStyle(.plain)
         .onHover { h in withAnimation(.easeOut(duration: 0.15)) { hover.value = h } }
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: picked)
+        .animation(NotchMoves.change, value: picked)
         .animation(.easeOut(duration: 0.2), value: sent)
     }
 }
@@ -8238,6 +8597,8 @@ struct LyricsColumn: View {
 /// A speaker in the player's corner; under the mouse it opens into a slider for the Mac's volume.
 struct VolumeControl: View {
     @ObservedObject var open: Box<Bool>
+    /// Studio and Cinematic have less room beside the controls than the classic player.
+    var sliderWidth: CGFloat = 74
     @StateObject private var level = Box<Float?>(nil)
     @StateObject private var available = Box(true)
 
@@ -8252,7 +8613,7 @@ struct VolumeControl: View {
                 ProgressBar(fraction: Double(v), live: true) { f in
                     if let set = SystemVolume.set(Float(f)) { level.value = set }
                 }
-                .frame(width: 74)
+                .frame(width: sliderWidth)
                 .transition(.opacity.combined(with: .scale(scale: 0.5, anchor: .leading)))
             }
         }
@@ -8265,7 +8626,7 @@ struct VolumeControl: View {
         .onDisappear { open.value = false }
         .onHover { h in
             if h { refresh() }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { open.value = h && level.value != nil }
+            withAnimation(NotchMoves.change) { open.value = h && level.value != nil }
         }
     }
 
@@ -8281,8 +8642,39 @@ struct VolumeControl: View {
 enum NotchInk {
     static let ember = Color(red: 0.082, green: 0.070, blue: 0.064)
     static let candle = Color(red: 1, green: 0.85, blue: 0.70)
+    /// The open pane's tint with no cover to borrow from: a warm gray, clean where the candle went brown.
+    static let graphite = Color(red: 0.82, green: 0.80, blue: 0.77)
     static let text = Color(red: 1, green: 0.985, blue: 0.965)
+
+    /// A color that still reads on the black notch: a very dark one is lifted toward white, others stay.
+    static func legible(_ c: Color) -> Color {
+        guard let n = NSColor(c).usingColorSpace(.sRGB) else { return c }
+        func lin(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        let l = 0.2126 * lin(n.redComponent) + 0.7152 * lin(n.greenComponent) + 0.0722 * lin(n.blueComponent)
+        guard l < 0.2 else { return c }
+        return Color(nsColor: n.blended(withFraction: 0.25 + (0.2 - l) * 2.5, of: .white) ?? n)
+    }
 }
+
+// MARK: - Agents badge
+/// The agents tab's number: how many requests wait for you, in amber beside a hand, when any do (all of
+/// them, also those below the rows in view); otherwise how many activities there are, plain.
+enum AgentsBadge {
+    static func pending(_ items: [Activity]) -> Int { items.filter { $0.state == .waiting }.count }
+
+    static func shown(total: Int, pending: Int) -> (count: Int, urgent: Bool) {
+        pending > 0 ? (pending, true) : (total, false)
+    }
+
+    /// "Agents, 5 activities, 1 waiting for you".
+    static func spoken(title: String, total: Int, pending: Int) -> String {
+        var parts = [title]
+        if total > 0 { parts.append(L(total == 1 ? "agentsTotalOne" : "agentsTotalMany", total)) }
+        if pending > 0 { parts.append(L(pending == 1 ? "agentsPendingOne" : "agentsPendingMany", pending)) }
+        return parts.joined(separator: ", ")
+    }
+}
+// END Agents badge
 
 /// Three small lights, breathing one after the other.
 struct HearingDots: View {
@@ -8299,6 +8691,18 @@ struct HearingDots: View {
 }
 
 /// Small and quiet until the mouse is on it.
+/// Under a corner button: a drop of live glass in the Glass style, a soft circle otherwise.
+struct CornerDrop: ViewModifier {
+    var lit: Bool
+    func body(content: Content) -> some View {
+        if lit, Settings.shared.style == .glass, #available(macOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            content.background(Circle().fill(Color.white.opacity(lit ? 0.13 : 0)))
+        }
+    }
+}
+
 struct CornerButton: View {
     var symbol: String
     var help: String
@@ -8307,9 +8711,9 @@ struct CornerButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.white.opacity(hover.value ? 0.95 : 0.42))
+                .foregroundColor(.white.opacity(hover.value ? 0.95 : 0.62))
                 .frame(width: 24, height: 24)
-                .background(Circle().fill(Color.white.opacity(hover.value ? 0.13 : 0)))
+                .modifier(CornerDrop(lit: hover.value))
                 .frame(width: 28, height: 30).contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(hover: false))
@@ -8320,16 +8724,58 @@ struct CornerButton: View {
 }
 
 /// What each page is, by name: one bar, the current one filled, with how much is in it.
+/// The small "+N" and Back capsules over the activity rows: small to look at, easy to hit.
+struct ActivityChip: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .foregroundColor(.white.opacity(0.85))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Capsule().fill(Color.white.opacity(0.14)))
+            .padding(.vertical, 6).padding(.horizontal, 3)
+            .contentShape(Rectangle())
+    }
+}
+
+/// A row of the activity list, or the empty place of one (the short last page of "+N").
+struct ActivitySlot: Identifiable {
+    let id: String
+    let item: Activity?
+}
+
+/// Resting on a tab for a moment peeks at its page; leaving the tab, or the tabs going away with the
+/// closing notch, calls that off.
+final class TabRest: ObservableObject {
+    private(set) var pending: DispatchWorkItem?
+    static let delay: TimeInterval = 0.35
+    func enter(after delay: TimeInterval = TabRest.delay, _ peek: @escaping () -> Void) {
+        cancel()
+        let w = DispatchWorkItem(block: peek)
+        pending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: w)
+    }
+    func cancel() {
+        pending?.cancel()
+        pending = nil
+    }
+}
+
 struct NotchTabs: View {
-    @StateObject private var rest = Box<DispatchWorkItem?>(nil)
+    @StateObject private var rest = TabRest()
     @StateObject private var over = Box<NotchState.Page?>(nil)
+    @Namespace private var pill
     var pages: [NotchState.Page]
     var current: NotchState.Page
-    var accent: Color
+    /// Music wears the song's color; the main page showing only Foco, Foco's.
+    var musicTint: Color
+    var focusTint: Color
     var mainIsFocus: Bool
     var shelf: Int
     var activities: Int
-    var waiting: Bool
+    /// Requests waiting for an answer (amber is theirs alone on this bar).
+    var pending: Int
+    /// Resting on a tab: shows the page without making it the one the notch opens on.
+    var peek: (NotchState.Page) -> Void
+    /// A click, ⌃n or VoiceOver: the page chosen, also next time.
     var select: (NotchState.Page) -> Void
 
     private func symbol(_ p: NotchState.Page) -> String {
@@ -8340,53 +8786,89 @@ struct NotchTabs: View {
         case .launcher: return "square.grid.2x2.fill"
         }
     }
+    /// Live glass for the chosen tab: the Glass style on a system that has it.
+    private var liveGlass: Bool {
+        if #available(macOS 26.0, *) { return Settings.shared.style == .glass }
+        return false
+    }
     private func title(_ p: NotchState.Page) -> String { p == .main && mainIsFocus ? L("page.focus") : L("page." + p.rawValue) }
+
+    /// The chosen tab's color. Files, Agents and Shortcuts: the color picked in Appearance, else the warm
+    /// candle; never the song's, so changing tracks doesn't repaint them.
+    private func tint(_ p: NotchState.Page) -> Color {
+        switch p {
+        case .main: return NotchInk.legible(mainIsFocus ? focusTint : musicTint)
+        default: return Settings.shared.fixedAccent.map(NotchInk.legible) ?? NotchInk.candle
+        }
+    }
+
+    private func spoken(_ p: NotchState.Page) -> String {
+        switch p {
+        case .activities: return AgentsBadge.spoken(title: title(p), total: activities, pending: pending)
+        case .shelf where shelf > 0: return title(p) + ", \(shelf)"
+        default: return title(p)
+        }
+    }
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(pages, id: \.self) { p in
-                let on = p == current, count = p == .shelf ? shelf : p == .activities ? activities : 0
+                let on = p == current
+                let badge = p == .activities ? AgentsBadge.shown(total: activities, pending: pending) : (count: p == .shelf ? shelf : 0, urgent: false)
+                let count = badge.count
                 HStack(spacing: 5) {
                     Image(systemName: symbol(p)).font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(on ? accent : .white.opacity(over.value == p ? 0.75 : 0.5))
+                        .foregroundColor(on ? tint(p) : .white.opacity(over.value == p ? 0.75 : 0.5))
                     Text(title(p)).font(.system(size: 11.5, weight: on ? .semibold : .medium))
                         .foregroundColor(.white.opacity(on ? 0.95 : over.value == p ? 0.8 : 0.55))
                         .lineLimit(1).minimumScaleFactor(0.85)
                     if count > 0 {
-                        // Something waiting for an answer is worth noticing from any page.
-                        let urgent = p == .activities && waiting
-                        Text("\(count)").font(.system(size: 9.5, weight: .bold).monospacedDigit())
-                            .foregroundColor(urgent ? .black : .white.opacity(on ? 0.9 : 0.6))
-                            .padding(.horizontal, 5).frame(minWidth: 15, minHeight: 15)
-                            .background(Capsule().fill(urgent ? Color.orange : Color.white.opacity(0.13)))
+                        // Requests waiting are worth noticing from any page: amber, and a hand for when color isn't seen.
+                        // Room for two digits either way, so going from 9 to 10 moves nothing.
+                        let urgent = badge.urgent
+                        HStack(spacing: 2) {
+                            if urgent { Image(systemName: "hand.raised.fill").font(.system(size: 8, weight: .bold)) }
+                            Text("\(count)").font(.system(size: 9.5, weight: .bold).monospacedDigit())
+                        }
+                        .foregroundColor(urgent ? .black : .white.opacity(on ? 0.9 : 0.6))
+                        .padding(.horizontal, urgent ? 5 : 4).frame(minWidth: urgent ? 33 : 19, minHeight: urgent ? 15 : 14)
+                        .background(Capsule().fill(urgent ? Color.orange : Color.white.opacity(on ? 0.12 : 0.08)))
                     }
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: 28)
-                .background(Capsule(style: .continuous).fill(Color.white.opacity(on ? 0.15 : over.value == p ? 0.06 : 0)))
+                // One pill that slides to the chosen tab, instead of one fading out while another fades in.
+                .background {
+                    if on && !liveGlass {
+                        Capsule(style: .continuous).fill(Color.white.opacity(0.15)).matchedGeometryEffect(id: "pill", in: pill)
+                    } else if !on {
+                        Capsule(style: .continuous).fill(Color.white.opacity(over.value == p ? 0.06 : 0))
+                    }
+                }
+                .modifier(TabLens(on: on && liveGlass, ns: pill))
                 .contentShape(Rectangle())
-                // A click switches at once; resting on one for a moment does too, passing over it doesn't.
+                // A click chooses at once; resting on one for a moment only peeks, passing over it does nothing.
                 .onHover { inside in
-                    rest.value?.cancel()
+                    rest.cancel()
                     over.value = inside ? p : (over.value == p ? nil : over.value)
                     guard inside else { return }
-                    let w = DispatchWorkItem { select(p) }
-                    rest.value = w
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: w)
+                    rest.enter { peek(p) }
                 }
-                .onTapGesture { rest.value?.cancel(); select(p) }
+                .onTapGesture { rest.cancel(); select(p) }
                 .help("⌃\((pages.firstIndex(of: p) ?? 0) + 1)")
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(p))
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-                .accessibilityAction { select(p) }
+                .accessibilityAction { rest.cancel(); select(p) }
             }
         }
+        .onDisappear { rest.cancel() }
         .padding(3)
         // Set into the glass, raised from the black.
         .background(Capsule(style: .continuous).fill(Settings.shared.style == .glass ? Color.black.opacity(0.22) : Color.white.opacity(0.045)))
         .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6))
         .frame(height: NotchState.tabsHeight, alignment: .bottom)
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: current)
+        .animation(NotchMoves.change, value: current)
         .animation(.easeOut(duration: 0.15), value: over.value)
     }
 }
@@ -8511,7 +8993,7 @@ struct PlanView: View {
             }
             .frame(height: 26)
         }
-        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: item.steps)
+        .animation(NotchMoves.change, value: item.steps)
     }
 
     private func row(_ step: Activity.Step) -> some View {
@@ -8552,7 +9034,7 @@ struct ActivityButtonStyle: ButtonStyle {
             .background(Capsule().fill(primary ? Color.white.opacity(configuration.isPressed ? 0.7 : 0.92)
                                                : Color.white.opacity(configuration.isPressed ? 0.22 : 0.12)))
             .scaleEffect(configuration.isPressed ? 0.94 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(NotchMoves.touch, value: configuration.isPressed)
     }
 }
 
@@ -8618,10 +9100,12 @@ struct ActivityRow: View {
                 }
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
             } else if showsPlan {
-                Image(systemName: "list.bullet")
+                // The whole row opens the plan: the usual sign for "more inside", not a button of its own.
+                Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.white.opacity(hovering.value ? 0.85 : 0.4))
                     .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
             } else if item.finished {
                 if item.state == .failed, let detail = item.detail {
                     // Why it failed, ready to paste somewhere.
@@ -8631,8 +9115,15 @@ struct ActivityRow: View {
                     }
                     .help(L("copyError"))
                 }
-                if !item.isUpdate || item.state != .running {
+                // Done ones leave by themselves; a failure (or an update) stays until it's put away.
+                if item.state == .failed || item.isUpdate {
                     ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.58), box: 24) { activities.dismiss(item) }
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(item.color.opacity(0.85))
+                        .frame(width: 24, height: 24)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -8640,7 +9131,7 @@ struct ActivityRow: View {
         .contentShape(Rectangle())
         .onTapGesture { if showsPlan { onPlan?(item) } else { activities.activate(item) } }
         .help(showsPlan ? L("seePlan") : item.question ?? item.detail ?? "")
-        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: item.state)
+        .animation(NotchMoves.change, value: item.state)
     }
 }
 
@@ -8668,6 +9159,93 @@ struct Surface<S: Shape>: ViewModifier {
                 .shadow(color: .black.opacity(0.3), radius: 6, y: 3)
         case .basic:
             content.background(shape.fill(Color.white.opacity(fallback)))
+        }
+    }
+}
+
+/// Under the agents' rows, when there is room: the working agent's plan around the step it is on.
+struct PlanPeek: View {
+    static let minHeight: CGFloat = 44
+    static let line: CGFloat = 19
+    var item: Activity
+    var height: CGFloat
+    var open: () -> Void
+
+    var body: some View {
+        let steps = item.steps ?? []
+        let fit = max(1, Int((height - 22) / Self.line))
+        let at = steps.firstIndex(where: { $0.state != "done" }) ?? max(0, steps.count - 1)
+        // One done step for context, then the current one and what follows.
+        let start = min(max(0, at - 1), max(0, steps.count - fit))
+        let shown = Array(steps.enumerated()).dropFirst(start).prefix(fit)
+        return Button(action: open) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(L("planNext")).font(.system(size: 10, weight: .semibold)).textCase(.uppercase).kerning(0.6)
+                    // The plan's progress, one segment per step.
+                    HStack(spacing: 2) {
+                        ForEach(steps.indices, id: \.self) { i in
+                            Capsule().fill(steps[i].state == "done" ? item.color : i == at ? item.color.opacity(0.45) : Color.white.opacity(0.12))
+                        }
+                    }
+                    .frame(height: 3)
+                    Text(L("planProgress", item.stepsDone, steps.count)).font(.system(size: 10, weight: .medium).monospacedDigit())
+                }
+                .foregroundColor(.white.opacity(0.45))
+                .frame(height: 20)
+                ForEach(Array(shown), id: \.offset) { i, step in
+                    HStack(spacing: 7) {
+                        Image(systemName: step.state == "done" ? "checkmark.circle.fill" : i == at ? "circle.dotted.circle" : "circle")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(step.state == "done" ? item.color.opacity(0.8) : i == at ? item.color : .white.opacity(0.3))
+                            .symbolEffect(.pulse, isActive: i == at && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                        Text(i == at ? (step.doing ?? step.text) : step.text)
+                            .font(.system(size: 11.5, weight: i == at ? .medium : .regular))
+                            .foregroundColor(.white.opacity(step.state == "done" ? 0.4 : i == at ? 0.9 : 0.6))
+                            .strikethrough(step.state == "done", color: .white.opacity(0.25))
+                            .lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: Self.line)
+                }
+            }
+            .padding(.leading, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 2)
+        .frame(height: height, alignment: .top)
+        .help(L("seePlan"))
+        .accessibilityLabel(L("seePlan") + ", " + L("planProgress", item.stepsDone, steps.count))
+        .animation(NotchMoves.change, value: item.steps)
+    }
+}
+
+/// The chosen tab in the Glass style: a lens of live glass under its label, flowing from tab to tab.
+struct TabLens: ViewModifier {
+    var on: Bool
+    var ns: Namespace.ID
+    func body(content: Content) -> some View {
+        if on, #available(macOS 26.0, *) {
+            content
+                .glassEffect(.regular.tint(Color.white.opacity(0.08)).interactive(), in: Capsule(style: .continuous))
+                .glassEffectID("pill", in: ns)
+        } else {
+            content
+        }
+    }
+}
+
+/// The playback controls' pill: barely there at rest, the style's full surface under the pointer.
+struct ControlsPod: ViewModifier {
+    var style: Settings.Style
+    var lit: Bool
+    func body(content: Content) -> some View {
+        if lit || style == .basic {
+            content.modifier(Surface(style: style, shape: Capsule(), interactive: true, fallback: 0, elevated: 0.05))
+        } else {
+            content.background(Capsule().fill(Color.white.opacity(0.05)))
         }
     }
 }
@@ -8758,7 +9336,8 @@ struct PanelMaterial: View {
     }
     @ViewBuilder private var liquid: some View {
         if #available(macOS 26.0, *) {
-            Color.clear.glassEffect(.clear.tint(tint.opacity(0.22)), in: NotchShape(topR: 12, botR: corner))
+            // Regular, not clear: frosted enough that the window behind doesn't read through the titles and buttons.
+            Color.clear.glassEffect(.regular.tint(tint.opacity(0.22)), in: NotchShape(topR: 12, botR: corner))
         } else {
             VisualEffect()
         }
@@ -8786,7 +9365,7 @@ struct Tilt: ViewModifier {
             .rotation3DEffect(.degrees(Double(v?.y ?? 0) * -16), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
             .rotation3DEffect(.degrees(Double(v?.x ?? 0) * 16), axis: (x: 0, y: 1, z: 0), perspective: 0.5)
             .scaleEffect(v == nil ? 1 : 1.07)
-            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: v)
+            .animation(NotchMoves.change, value: v)
             .onContinuousHover { phase in
                 switch phase {
                 case .active(let p): at.value = CGPoint(x: min(max(p.x / size * 2 - 1, -1), 1), y: min(max(p.y / size * 2 - 1, -1), 1))
@@ -8817,7 +9396,7 @@ struct StylePicker: View {
                 ForEach(Settings.Style.allCases) { style in
                     let on = settings.style == style
                     Button {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { settings.style = style }
+                        withAnimation(NotchMoves.change) { settings.style = style }
                     } label: {
                         VStack(spacing: 7) {
                             StylePreview(style: style).frame(height: 56)
@@ -8835,8 +9414,9 @@ struct StylePicker: View {
                     .buttonStyle(.plain)
                 }
             }
-            Text(L("styleHint"))
-                .font(.system(size: 10.5))
+            // Only what is chosen, so nobody has to match names to sentences.
+            Text(L("styleHint." + settings.style.rawValue))
+                .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -8900,7 +9480,7 @@ struct PressStyle: ButtonStyle {
         configuration.label
             .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.2 : hover ? 0.1 : 0)))
             .scaleEffect(configuration.isPressed ? 0.86 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(NotchMoves.touch, value: configuration.isPressed)
             .animation(.easeOut(duration: 0.15), value: hover)
     }
 }
@@ -8914,6 +9494,8 @@ struct ControlButton: View {
     var size: CGFloat = 20
     var color: Color = .white
     var box: CGFloat = 42
+    /// What VoiceOver calls it when the symbol's usual name isn't what it does right now.
+    var label: String? = nil
     var action: () -> Void
     // @State is a macro that needs Xcode; a StateObject box works with just the Command Line Tools.
     @StateObject private var hover = Box<Bool>(false)
@@ -8931,7 +9513,7 @@ struct ControlButton: View {
         }
         .buttonStyle(PressStyle(hover: hover.value))
         .onHover { hover.value = $0 }
-        .accessibilityLabel(Self.names[symbol].map { L($0) } ?? symbol)
+        .accessibilityLabel(label ?? Self.names[symbol].map { L($0) } ?? symbol)
     }
 }
 
@@ -8944,6 +9526,7 @@ struct ProgressBar: View {
     var fraction: Double
     /// Report every move while dragging (volume), not just where it was let go (seeking).
     var live = false
+    var tint: Color = .white
     var onSeek: (Double) -> Void
     @StateObject private var box = Box<Double?>(nil)
     @StateObject private var hover = Box<Bool>(false)
@@ -8954,11 +9537,12 @@ struct ProgressBar: View {
             let thick = drag != nil || hover.value
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.18))
-                Capsule().fill(Color.white.opacity(thick ? 0.95 : 0.7)).frame(width: max(0, g.size.width * f))
+                Capsule().fill(tint).overlay(Capsule().fill(Color.white.opacity(thick ? 0.5 : 0.32)))
+                    .frame(width: max(0, g.size.width * f))
             }
             .frame(height: thick ? 7 : 4)
             .frame(maxHeight: .infinity)
-            .animation(.spring(response: 0.25, dampingFraction: 0.8), value: thick)
+            .animation(NotchMoves.touch, value: thick)
             .contentShape(Rectangle())
             .onHover { hover.value = $0 }
             .gesture(DragGesture(minimumDistance: 0)
@@ -9103,8 +9687,9 @@ enum NotchMenu {
                 for entry in shelf.items.prefix(8) { sub.addItem(item(String(entry.title.prefix(44)), "doc") { shelf.open(entry) }) }
                 if shelf.items.count > 8 { sub.addItem(item(L("menuMore", shelf.items.count - 8), nil, enabled: false) {}) }
                 sub.addItem(.separator())
-                sub.addItem(item(L("shareShelf"), "square.and.arrow.up") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { shelf.share(shelf.items) } })
-                sub.addItem(item(L("clearShelf"), "trash") { withAnimation(.spring(response: 0.35)) { shelf.clear() } })
+                let entries = shelf.shareEntries
+                sub.addItem(item(shelf.shareTitle, "square.and.arrow.up") { DispatchQueue.main.async { c.ui.onShare?(entries) } })
+                sub.addItem(item(L("clearShelf"), "trash") { withAnimation(NotchMoves.change) { shelf.clear() } })
             })
         }
         if !copied.isEmpty {
@@ -9256,6 +9841,8 @@ struct LauncherView: View {
     var accent: Color
     /// On its own page (bigger icons) rather than under everything else.
     var big = false
+    /// Studio: icons straight on the graphite and the buttons as words split by fine lines, no surfaces.
+    var flat = false
 
     var body: some View {
         VStack(spacing: 6) {
@@ -9266,7 +9853,7 @@ struct LauncherView: View {
                     ForEach(Array(launcher.tiles.enumerated()), id: \.element.id) { n, item in
                         LaunchTile(item: item, icon: launcher.icons[item.target], glow: launcher.glows[item.target] ?? accent, index: n,
                                    size: big ? (launcher.tiles.count > 6 ? 42 : 46) : 34, remove: {
-                            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { launcher.remove(item) }
+                            withAnimation(NotchMoves.change) { launcher.remove(item) }
                             launcher.onEvent?(.init(icon: "trash.fill", title: L("shortcutRemoved"), detail: item.title, ok: true))
                         }) {
                             launcher.open(item)
@@ -9276,18 +9863,25 @@ struct LauncherView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .frame(height: big ? NotchState.launcherBigTileRow : NotchState.launcherTileRow)
+                .background(RoundedRectangle(cornerRadius: big ? 14 : 10, style: .continuous)
+                    .fill(Color.white.opacity(flat ? 0 : big ? 0.065 : 0.04)))
             }
             // Centered under the notch; a long row (many Shortcuts) scrolls instead.
             GeometryReader { g in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: flat ? 2 : 6) {
                     awakeButton
-                    QuickChip(symbol: "lock.fill", title: nil, help: L("lockScreen")) { Launcher.lockScreen() }
-                    QuickChip(symbol: "pencil", title: nil, help: L("quickNote")) { QuickNote.shared.show() }
+                    divider
+                    // Named, not only drawn: a lock or a pencil alone left people guessing.
+                    QuickChip(symbol: "lock.fill", title: L("chip.lock"), help: L("lockScreen"), flat: flat) { Launcher.lockScreen() }
+                    divider
+                    QuickChip(symbol: "pencil", title: L("chip.note"), help: L("quickNote"), flat: flat) { QuickNote.shared.show() }
                     ForEach(launcher.shortcuts) { item in
-                        QuickChip(symbol: "square.stack.3d.up.fill", title: item.title, help: L("runShortcut", item.title)) { launcher.open(item) }
+                        divider
+                        QuickChip(symbol: "square.stack.3d.up.fill", title: item.title, help: L("runShortcut", item.title), flat: flat) { launcher.open(item) }
                     }
-                    QuickChip(symbol: "plus", title: launcher.items.isEmpty ? L("launcherAdd") : nil, help: L("launcherAdd")) {
+                    divider
+                    QuickChip(symbol: "plus", title: launcher.items.isEmpty ? L("launcherAdd") : nil, help: L("launcherAdd"), flat: flat) {
                         SettingsWindow.shared.show(welcome: false, pane: .addons)
                     }
                 }
@@ -9299,12 +9893,19 @@ struct LauncherView: View {
         }
     }
 
+    /// Studio's fine line between buttons; nothing in the other layouts (their chips have their own shape).
+    @ViewBuilder private var divider: some View {
+        if flat {
+            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 14).accessibilityHidden(true)
+        }
+    }
+
     private var awakeButton: some View {
         let until = launcher.awakeUntil
         return TimelineView(.periodic(from: .now, by: 60)) { ctx in
             let left = until.map { $0 == .distantFuture ? "∞" : FocoTimer.spoken(max(60, $0.timeIntervalSince(ctx.date))) }
-            QuickChip(symbol: "cup.and.heat.waves.fill", title: left, help: L(until == nil ? "keepAwake" : "keepAwakeStop"),
-                      on: until != nil, tint: accent) {
+            QuickChip(symbol: "cup.and.heat.waves.fill", title: left ?? L("chip.awake"), help: L(until == nil ? "keepAwake" : "keepAwakeStop"),
+                      on: until != nil, tint: accent, flat: flat) {
                 until == nil ? launcher.keepAwake(for: nil) : launcher.stopAwake()
             }
         }
@@ -9388,7 +9989,7 @@ struct LaunchTile: View {
                         pressedAt.value = Date()
                         let lift = DispatchWorkItem {
                             NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.7)) { pulled.value = .zero }
+                            withAnimation(NotchMoves.touch) { pulled.value = .zero }
                         }
                         liftLater.value = lift
                         DispatchQueue.main.asyncAfter(deadline: .now() + Self.holdTime, execute: lift)
@@ -9413,21 +10014,21 @@ struct LaunchTile: View {
                     let still = hypot(value.translation.width, value.translation.height) <= 6
                     pressedAt.value = nil
                     if pulled.value != nil {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.65)) { pulled.value = nil }
+                        withAnimation(NotchMoves.pop) { pulled.value = nil }
                     } else if quick && still {
                         open()
                     }
                 }
         )
         .onAppear {
-            withAnimation(.spring(response: 0.42, dampingFraction: 0.62).delay(0.05 + Double(index) * 0.045)) { shown.value = true }
+            withAnimation(NotchMoves.pop.delay(0.05 + Double(index) * 0.045)) { shown.value = true }
         }
         .onDisappear { shown.value = false }
         .contentShape(Rectangle())
         .onHover { h in withAnimation(.easeOut(duration: 0.2)) { hover.value = h } }
         // No label under it: the name shows on hover.
         .help(item.title)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: hover.value)
+        .animation(NotchMoves.change, value: hover.value)
     }
 
     @ViewBuilder private var face: some View {
@@ -9456,6 +10057,8 @@ struct QuickChip: View {
     var help: String
     var on = false
     var tint: Color = .white
+    /// Studio: no capsule at rest, only a soft one under the pointer (or the accent when on).
+    var flat = false
     var action: () -> Void
     @StateObject private var hover = Box(false)
 
@@ -9475,7 +10078,7 @@ struct QuickChip: View {
             .foregroundColor(on ? (darkTint ? .white : .black) : .white.opacity(hover.value ? 0.95 : 0.75))
             .padding(.horizontal, title == nil ? 0 : 10)
             .frame(minWidth: 30, minHeight: 26)
-            .background(Capsule().fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color.white.opacity(hover.value ? 0.16 : 0.09))))
+            .background(Capsule().fill(on ? AnyShapeStyle(tint) : AnyShapeStyle(Color.white.opacity(hover.value ? (flat ? 0.1 : 0.16) : (flat ? 0 : 0.09)))))
             // A dark accent (black, navy) vanishes into the panel: an outline keeps "on" visible.
             .overlay(Capsule().strokeBorder(Color.white.opacity(on && darkTint ? 0.7 : 0), lineWidth: 1.2))
             .contentShape(Capsule())
@@ -9563,7 +10166,8 @@ struct ShelfItem: View {
 
     private var selected: Bool { shelf.selection.contains(entry.id) }
     /// The notch's own highlight (the color chosen in Appearance, else the warm candle), not the system blue.
-    private var mark: Color { Settings.shared.fixedAccent ?? NotchInk.candle }
+    /// Lifted like the tabs' color, so a very dark pick still shows the selection on the black notch.
+    private var mark: Color { Settings.shared.fixedAccent.map(NotchInk.legible) ?? NotchInk.candle }
 
     var body: some View {
         VStack(spacing: 3) {
@@ -9574,13 +10178,38 @@ struct ShelfItem: View {
                 .frame(width: entry.kind == .file ? side : 40, height: entry.kind == .file ? side : 40)
                 .scaleEffect(big && entry.kind != .file ? 1.5 : 1)
                 .frame(width: side, height: side)
-                .shadow(color: .black.opacity(0.3), radius: 3, y: 1)
-            Text(entry.title)
-                .font(.system(size: big ? 11 : 10, weight: .medium))
-                .foregroundColor(.white.opacity(0.82))
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .padding(.horizontal, 2)
+                .shadow(color: .black.opacity(hover.value ? 0.4 : 0.3), radius: hover.value ? 5 : 3, y: hover.value ? 2 : 1)
+                .scaleEffect(hover.value && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1.04 : 1)
+            // Big, a link gets one line for what it is and one for its site; small, only what it is.
+            let site = big ? entry.subtitle : nil
+            let font = Font.system(size: big ? 11 : 10, weight: .medium)
+            // "NotchUser #142": the number is what tells two issues apart, so the name gives way, never it.
+            let parts = entry.kind == .link ? ShelfLink.split(entry.title) : (head: entry.title, number: nil)
+            Group {
+                if let number = parts.number {
+                    HStack(spacing: 0) {
+                        Text(parts.head).lineLimit(1).truncationMode(.tail)
+                        Text(number).lineLimit(1).fixedSize()
+                    }
+                } else {
+                    Text(entry.title)
+                        .lineLimit(big && site == nil ? 2 : 1)
+                        .multilineTextAlignment(.center)
+                        .truncationMode(entry.kind == .link ? .tail : .middle)
+                }
+            }
+            .font(font)
+            .foregroundColor(.white.opacity(0.82))
+            .padding(.horizontal, 2)
+            if let site {
+                Text(site)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.white.opacity(0.5))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .padding(.horizontal, 2)
+                    .padding(.top, -2)
+            }
         }
         .frame(width: big ? 80 : NotchState.itemW, height: big ? 96 : 66)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -9588,7 +10217,7 @@ struct ShelfItem: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .strokeBorder(mark.opacity(selected ? 0.9 : 0), lineWidth: 1.5))
         .overlay(DragSource(
-            onClick: { withAnimation(.spring(response: 0.25)) { shelf.toggleSelection(entry) } },
+            onClick: { withAnimation(NotchMoves.touch) { shelf.toggleSelection(entry) } },
             onDoubleClick: { shelf.open(entry) },
             onHover: { hover.value = $0 },
             dragItems: { shelf.group(for: entry).map { ($0.pasteboardWriter, shelf.dragImage(for: $0)) } },
@@ -9597,14 +10226,14 @@ struct ShelfItem: View {
             if selected {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.system(size: 13))
-                    .foregroundStyle(NotchInk.ember, mark)
+                    .foregroundStyle(Color.black, Color.white)
                     .offset(x: -2, y: -2)
                     .allowsHitTesting(false)
             }
         }
         .overlay(alignment: .topTrailing) {
             if hover.value {
-                Button { withAnimation(.spring(response: 0.3)) { shelf.remove([entry.id]) } } label: {
+                Button { withAnimation(NotchMoves.change) { shelf.remove([entry.id]) } } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
                         .foregroundStyle(.white, Color.black.opacity(0.65))
@@ -9612,11 +10241,13 @@ struct ShelfItem: View {
                 .buttonStyle(.plain)
                 .offset(x: 2, y: -2)
                 .help(L("removeFromShelf"))
+                .transition(.opacity.combined(with: .scale(scale: 0.7)))
             }
         }
-        .help(entry.kind == .text ? entry.value : entry.title)
+        .animation(.easeOut(duration: 0.16), value: hover.value)
+        .help(entry.kind == .text ? entry.value : [entry.title, entry.subtitle].compactMap { $0 }.joined(separator: " — "))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(entry.title)
+        .accessibilityLabel(entry.spokenName)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { shelf.open(entry) }
         .transition(.scale(scale: 0.6).combined(with: .opacity))
@@ -9630,7 +10261,7 @@ struct ShelfItem: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(LinearGradient(colors: [Color(red: 0.25, green: 0.55, blue: 1), Color(red: 0.15, green: 0.35, blue: 0.9)],
                                      startPoint: .top, endPoint: .bottom))
-                .overlay(Image(systemName: "link").font(.system(size: 16, weight: .bold)).foregroundColor(.white))
+                .overlay(Image(systemName: ShelfItem.linkSymbol(ShelfLink.kind(entry.value))).font(.system(size: 16, weight: .bold)).foregroundColor(.white))
                 .frame(width: 34, height: 34)
         case .text:
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -9643,17 +10274,28 @@ struct ShelfItem: View {
         }
     }
 
+    /// An issue, a pull request or any other page, told apart before the name is read.
+    static func linkSymbol(_ kind: ShelfLink.Kind) -> String {
+        switch kind {
+        case .issue: return "smallcircle.filled.circle"
+        case .pull: return "arrow.triangle.pull"
+        case .page: return "link"
+        }
+    }
+
     private func menu() -> NSMenu {
         let group = shelf.group(for: entry)
         let many = group.count > 1
         let m = NSMenu()
-        let openTitle = many ? L("openN", group.count) : entry.kind == .text ? L("copyText") : L("open")
-        m.addItem(ClosureMenuItem(openTitle) { group.forEach(shelf.open) })
+        let openable = group.filter { $0.kind != .text }
+        if !openable.isEmpty {
+            m.addItem(ClosureMenuItem(many ? L("openN", openable.count) : L("open")) { openable.forEach(shelf.open) })
+        }
         if entry.kind == .file && !many {
             let url = URL(fileURLWithPath: entry.value)
             m.addItem(ClosureMenuItem(L("showInFinder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) })
         }
-        m.addItem(ClosureMenuItem(many ? L("copyN", group.count) : L("copy")) { shelf.copy(group) })
+        m.addItem(ClosureMenuItem(many ? L("copyN", group.count) : L(entry.kind == .text ? "copyText" : "copy")) { shelf.copy(group) })
         m.addItem(ClosureMenuItem(L("airdrop")) { shelf.airDrop(group) })
         // Convert, shrink, cut out, read, compress: the result lands on the shelf too.
         let actions = many ? [] : QuickAction.available(for: entry)
@@ -9685,7 +10327,7 @@ struct ShelfItem: View {
         }
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(many ? L("removeN", group.count) : L("removeFromShelf")) {
-            withAnimation(.spring(response: 0.3)) { shelf.remove(Set(group.map(\.id))) }
+            withAnimation(NotchMoves.change) { shelf.remove(Set(group.map(\.id))) }
         })
         return m
     }
@@ -9704,11 +10346,14 @@ struct NotchView: View {
     /// The volume slider is out (the app icons beside it step aside).
     @StateObject private var volumeOpen = Box(false)
     @StateObject private var activityPage = Box(0)
+    @StateObject private var controlsHover = Box(false)
+    @StateObject private var bubbleHover = Box(false)
 
     private var profile: MotionProfile { settings.effectiveMotion.profile(speed: settings.motionSpeed) }
 
     var body: some View {
-        let extended = NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
+        // In full screen, closed, it is only the hardware's black: nothing beside the camera until hovered.
+        let extended = !ui.fullscreen && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         let closed = ui.closedSize(extended: extended)
         let conversing = ui.nusyReply != nil
         let isOpen = ui.expanded || conversing
@@ -9738,9 +10383,10 @@ struct NotchView: View {
                     // With no cover to take a color from, candlelight instead of gray.
                     // The cover tints the whole pane only when the music has it alone; sharing it (or out of view),
                     // candlelight, steady through track changes, and the cover's light stays behind the player.
-                    PanelMaterial(glass: glass, tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.candle, corner: 10 + 22 * CGFloat(settings.roundness))
-                    Color.black.opacity(glass ? 0.26 : 0.3)
-                    LinearGradient(colors: [.clear, NotchInk.candle.opacity(ui.showMedia ? 0.03 : 0.06)], startPoint: .center, endPoint: .bottom)
+                    PanelMaterial(glass: glass, tint: coverLight.map { $0.top == 0 && $0.bottom >= total } == true ? np.accent : NotchInk.graphite, corner: 10 + 22 * CGFloat(settings.roundness))
+                    // Enough shade that gray text still reads with a white window behind.
+                    Color.black.opacity(glass ? 0.5 : 0.3)
+                    LinearGradient(colors: [.clear, NotchInk.graphite.opacity(ui.showMedia ? 0.03 : 0.05)], startPoint: .center, endPoint: .bottom)
                 }
                 if settings.backdrop == .aurora, !plain {
                     Aurora(color: np.accent).opacity(0.6).transition(.opacity)
@@ -9787,7 +10433,8 @@ struct NotchView: View {
                 LinearGradient(stops: [
                     .init(color: .black, location: 0),
                     .init(color: .black, location: ui.notchH / total),
-                    .init(color: .black.opacity(0), location: (ui.notchH + 28) / total),
+                    // A short fade: enough to meet the hardware, without a dark cap over the content.
+                    .init(color: .black.opacity(0), location: (ui.notchH + 16) / total),
                 ], startPoint: .top, endPoint: .bottom)
             }
             .frame(width: open.width, height: total)
@@ -9813,10 +10460,10 @@ struct NotchView: View {
         .modifier(NotchFrame(progress: isOpen ? 1 : 0, closed: closed, open: open, ooze: motion.ooze,
                              scale: conversing ? 1 : CGFloat(min(max(settings.notchScale, 0.85), Double(NotchState.maxScale))), glass: glass,
                              roundness: CGFloat(settings.roundness), waiting: activities.waiting, sweep: ui.sweep, sweepColor: ui.sweepColor,
-                             effects: !conversing && settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+                             effects: !conversing && !(ui.fullscreen && !isOpen) && settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
         // A ring spreads out of the notch when something arrives (Fluid and Lively).
         .background(alignment: .top) {
-            if motion.ripple && !ui.expanded && !conversing {
+            if motion.ripple && !ui.expanded && !conversing && !ui.fullscreen {
                 Ripple(trigger: ui.pulse, color: ui.pulseColor, size: closed)
             }
         }
@@ -9828,7 +10475,7 @@ struct NotchView: View {
                 .blur(radius: 3)
                 .offset(y: 2)
                 // A hint of light, not a smear over the window below.
-                .opacity(lifted && np.isPlaying && !ui.expanded && !conversing ? 0.35 : 0)
+                .opacity(lifted && np.isPlaying && !ui.expanded && !conversing && !ui.fullscreen ? 0.35 : 0)
                 .animation(.easeInOut(duration: 0.4), value: np.isPlaying)
                 .allowsHitTesting(false)
         }
@@ -9839,8 +10486,8 @@ struct NotchView: View {
         .scaleEffect(x: ui.bump && !conversing ? motion.bump.width : 1, y: ui.bump && !conversing ? motion.bump.height : 1, anchor: .top)
         .animation(.spring(response: 0.22, dampingFraction: motion.bumpDamping), value: ui.bump)
         .scaleEffect(x: lift ? 1.04 : 1 + 0.045 * pull, y: lift ? 1.12 : 1 + 0.18 * pull, anchor: .top)
-        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: lift)
-        .animation(.spring(response: 0.26, dampingFraction: 0.58), value: pull)
+        .animation(NotchMoves.pop, value: lift)
+        .animation(NotchMoves.touch, value: pull)
         // Halo in the album's color, then the drop shadow (two layers when elevated: close and ambient).
         .shadow(color: (ui.showMedia ? np.accent : .white).opacity(ui.expanded ? (glass ? 0.3 : lifted ? 0.22 : 0.18) : 0),
                 radius: ui.expanded ? (lifted ? 32 : 24) : 0)
@@ -9867,6 +10514,16 @@ struct NotchView: View {
         var a = AttributedString()
         let lines = NusyReplyLayout.roles(text)
         for (n, l) in lines.enumerated() {
+            if l.role == .only, let r = NusyReplyLayout.result(l.line) {
+                var head = AttributedString(r.head + " = ")
+                head.font = Font(NusyReplyLayout.font(.only))
+                head.foregroundColor = NotchInk.text.opacity(0.7)
+                var value = AttributedString(r.value + (n < lines.count - 1 ? "\n" : ""))
+                value.font = Font(NusyReplyLayout.resultFont)
+                value.foregroundColor = NotchInk.text
+                a += head; a += value
+                continue
+            }
             var piece = AttributedString(l.line + (l.role == .lead ? " " : n < lines.count - 1 ? "\n" : ""))
             piece.font = Font(NusyReplyLayout.font(l.role))
             piece.foregroundColor = NotchInk.text.opacity(l.role == .body ? 0.78 : l.role == .caption ? 0.55 : 1)
@@ -9914,6 +10571,22 @@ struct NotchView: View {
         .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
         .contentShape(Rectangle())
         .onTapGesture { NusyBubble.shared.closeByClick() }
+        // Under the pointer, a visible way out (the whole bubble also closes on a click).
+        .overlay(alignment: .topTrailing) {
+            if bubbleHover.value {
+                Button { NusyBubble.shared.closeByClick() } label: {
+                    Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold))
+                        .foregroundColor(.white.opacity(0.75))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(Color.white.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 14).padding(.top, layout.textTop - 2)
+                .accessibilityHidden(true)   // the bubble's own close action already speaks for it
+                .transition(.opacity)
+            }
+        }
+        .onHover { h in withAnimation(.easeOut(duration: 0.15)) { bubbleHover.value = h } }
         .help(L("bubbleClose"))
         .accessibilityAction(named: Text(L("bubbleClose"))) { NusyBubble.shared.closeByClick() }
     }
@@ -9925,10 +10598,10 @@ struct NotchView: View {
         let delay = profile.contentDelay
         if lifted || motion != .calm {
             return AnyTransition.modifier(active: Materialize(amount: 1), identity: Materialize(amount: 0))
-                .animation(.spring(response: 0.45, dampingFraction: 0.82).delay(delay))
+                .animation(NotchMoves.settle.delay(delay))
         }
         return AnyTransition.opacity.combined(with: .scale(scale: 0.9, anchor: .top))
-            .animation(.spring(response: 0.4, dampingFraction: 0.8).delay(delay))
+            .animation(NotchMoves.change.delay(delay))
     }
 
     /// Glass pieces close to each other are drawn as one sheet, and blend as they come and go.
@@ -9943,7 +10616,12 @@ struct NotchView: View {
     /// One side of the closed notch while music plays.
     @ViewBuilder private func closedSlot(_ slot: Settings.ClosedSlot) -> some View {
         switch slot {
-        case .cover: Artwork(image: np.artwork, size: ui.notchH - 12)
+        case .cover:
+            // Paused, the cover rests dimmer: playing or not reads at a glance from the closed notch.
+            Artwork(image: np.artwork, size: ui.notchH - 12)
+                .opacity(np.isPlaying ? 1 : 0.55)
+                .saturation(np.isPlaying ? 1 : 0.35)
+                .animation(.easeInOut(duration: 0.35), value: np.isPlaying)
         case .wave: musicIndicator
         case .clock:
             TimelineView(.everyMinute) { ctx in
@@ -10094,10 +10772,11 @@ struct NotchView: View {
 
     /// Bars that dance with the music, or a flowing wave in the Glass style.
     @ViewBuilder private var musicIndicator: some View {
+        // A pale cover gives a pale accent: kept bright enough to see on the dark panel.
         if settings.style == .glass {
-            MiniWave(playing: np.isPlaying, color: np.accent)
+            MiniWave(playing: np.isPlaying, color: NotchInk.legible(np.accent))
         } else {
-            Waveform(playing: np.isPlaying, color: np.accent, glow: settings.style == .elevated)
+            Waveform(playing: np.isPlaying, color: NotchInk.legible(np.accent), glow: settings.style == .elevated)
         }
     }
 
@@ -10114,8 +10793,9 @@ struct NotchView: View {
                         else { Image(systemName: "music.note") }
                     }
                     .frame(width: 18, height: 18)
-                    .opacity(selected ? 1 : 0.4)
-                    .grayscale(selected ? 0 : 0.8)
+                    // The other sources step back, but still read as apps, not as broken icons.
+                    .opacity(selected ? 1 : 0.62)
+                    .grayscale(selected ? 0 : 0.5)
                     .overlay(alignment: .bottomTrailing) {
                         if s.playing && !selected {
                             Circle().fill(Color.green).frame(width: 5, height: 5).offset(x: 1, y: 1)
@@ -10128,7 +10808,7 @@ struct NotchView: View {
                 .help(selected ? L("openApp", appName(s.bundleID)) : L("showApp", appName(s.bundleID)))
             }
         }
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: np.bundleID)
+        .animation(NotchMoves.change, value: np.bundleID)
     }
 
     // MARK: Sections
@@ -10171,7 +10851,7 @@ struct NotchView: View {
                         .animation(.easeOut(duration: 0.3), value: Int(foco.remaining(at: ctx.date)))
                     if foco.isOwn {
                         ControlButton(symbol: "xmark", size: 10, color: .white.opacity(0.58), box: 24) {
-                            withAnimation(.spring(response: 0.35)) { foco.stopOwn() }
+                            withAnimation(NotchMoves.change) { foco.stopOwn() }
                         }
                         .help(L("timerCancel"))
                     }
@@ -10186,13 +10866,24 @@ struct NotchView: View {
 
     private var mediaSection: some View {
         ZStack {
-            if ui.lyricsMode && settings.lyricsEnabled {
+            if ui.lyricsMode && settings.lyricsEnabled && !ui.demoPlayer {
                 lyricsPlayer.transition(.modifier(active: SoftSwap(amount: 1), identity: SoftSwap(amount: 0)))
             } else {
-                fullPlayer.transition(.modifier(active: SoftSwap(amount: 1), identity: SoftSwap(amount: 0)))
+                // Leaving the lyrics goes back to the layout chosen in Settings.
+                Group {
+                    switch settings.playerLayout {
+                    case .studio: studioPlayer
+                    case .cinematic: cinematicPlayer
+                    case .classic: fullPlayer
+                    }
+                }
+                .id(settings.playerLayout)
+                .transition(.modifier(active: SoftSwap(amount: 1), identity: SoftSwap(amount: 0)))
             }
         }
-        .animation(.spring(response: 0.5, dampingFraction: 0.86), value: ui.lyricsMode)
+        .animation(NotchMoves.settle, value: ui.lyricsMode)
+        // Changing layout: a short cross-fade in place, the music playing on as it was.
+        .animation(.easeInOut(duration: 0.3), value: settings.playerLayout)
         .frame(height: NotchState.mediaHeight)
     }
 
@@ -10220,7 +10911,7 @@ struct NotchView: View {
                     let pos = np.currentPosition(at: ctx.date)
                     HStack(spacing: 7) {
                         Text(fmt(pos))
-                        ProgressBar(fraction: np.duration > 0 ? pos / np.duration : 0) { np.seek(to: $0 * np.duration) }
+                        ProgressBar(fraction: np.duration > 0 ? pos / np.duration : 0, tint: np.accent) { np.seek(to: $0 * np.duration) }
                         Text("-" + fmt(max(np.duration - pos, 0)))
                     }
                     .font(.system(size: 10, weight: .medium).monospacedDigit())
@@ -10241,6 +10932,188 @@ struct NotchView: View {
         }
     }
 
+    /// The song in view, or the Settings preview's example when nothing plays.
+    private var track: PlayerTrack {
+        if ui.demoPlayer && !np.hasMedia { return .demo(accent: settings.fixedAccent) }
+        return PlayerTrack(title: np.title, artist: np.artist, artwork: np.artwork, accent: np.accent,
+                           duration: np.duration, playing: np.isPlaying)
+    }
+    private func position(_ t: PlayerTrack, at date: Date) -> Double {
+        t.demo ? DemoTrack.position : np.currentPosition(at: date)
+    }
+
+    // Shared by Studio and Cinematic: what each source can do decides what is there; what it can't is
+    // a dimmed glyph in the same place, so nothing shifts.
+    @ViewBuilder private func likeButton(size: CGFloat, box: CGFloat, demo: Bool) -> some View {
+        if np.canLike && !demo {
+            ControlButton(symbol: np.liked ? "heart.fill" : "heart", size: size,
+                          color: np.liked ? .pink : .white.opacity(0.78), box: box) { np.setLiked() }
+                .help(L(np.liked ? "unlikeSong" : "likeSong"))
+                .accessibilityLabel(L(np.liked ? "unlikeSong" : "likeSong"))
+        } else if demo {
+            ControlButton(symbol: "heart", size: size, color: .white.opacity(0.78), box: box) {}.disabled(true)
+        }
+    }
+    @ViewBuilder private func shuffleButton(size: CGFloat, box: CGFloat, accent: Color, demo: Bool) -> some View {
+        if let on = demo ? false : np.current?.shuffle {
+            let blocked = np.current?.modesAllowed == false
+            ControlButton(symbol: "shuffle", size: size, color: on ? accent : .white.opacity(0.62), box: box) { np.setShuffle() }
+                .modifier(ActiveDot(on: on, color: accent))
+                .disabled(blocked || demo)
+                .opacity(blocked ? 0.4 : 1)
+                .help(L(blocked ? "spotifyBlocked" : on ? "shuffleOff" : "shuffleOn"))
+                .accessibilityLabel(L(on ? "shuffleOff" : "shuffleOn"))
+        } else {
+            Image(systemName: "shuffle").font(.system(size: size, weight: .semibold)).foregroundColor(.white.opacity(0.2))
+                .frame(width: box, height: box).accessibilityHidden(true)
+        }
+    }
+    @ViewBuilder private func repeatButton(size: CGFloat, box: CGFloat, accent: Color, demo: Bool) -> some View {
+        if let mode = demo ? .off : np.current?.repeating {
+            let blocked = np.current?.modesAllowed == false
+            ControlButton(symbol: mode == .one ? "repeat.1" : "repeat", size: size, color: mode == .off ? .white.opacity(0.62) : accent, box: box) { np.setRepeat() }
+                .modifier(ActiveDot(on: mode != .off, color: accent))
+                .disabled(blocked || demo)
+                .opacity(blocked ? 0.4 : 1)
+                .help(L(blocked ? "spotifyBlocked" : mode == .off ? "repeatOn" : mode == .all && np.repeatsOne ? "repeatOne" : "repeatOff"))
+                .accessibilityLabel(L(mode == .off ? "repeatOn" : mode == .all && np.repeatsOne ? "repeatOne" : "repeatOff"))
+        } else {
+            Image(systemName: "repeat").font(.system(size: size, weight: .semibold)).foregroundColor(.white.opacity(0.2))
+                .frame(width: box, height: box).accessibilityHidden(true)
+        }
+    }
+
+    /// Studio: the cover big on the left; title, a wave for progress and the controls beside it.
+    private var studioPlayer: some View {
+        let t = track
+        let accent = NotchInk.legible(t.accent)
+        let cover = PlayerLayout.studioCover
+        return HStack(alignment: .center, spacing: 16) {
+            StudioCover(image: t.artwork, size: cover, accent: t.accent, playing: t.playing, lifted: settings.style != .basic)
+                .onTapGesture { if !t.demo { np.openPlayer() } }
+                .accessibilityElement()
+                .accessibilityAddTraits(.isButton)
+                .accessibilityLabel(L("openApp", appName(np.bundleID ?? "")))
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Marquee(text: t.title, font: .system(size: 17, weight: .bold), color: NotchInk.text, height: 21, rolling: true)
+                        Marquee(text: t.artist, font: .system(size: 13, weight: .medium), color: .white.opacity(0.62), height: 17)
+                    }
+                    .shadow(color: .black.opacity(settings.style == .glass ? 0.45 : 0), radius: 2, y: 1)
+                    .id(t.key)
+                    .transition(.opacity)
+                    Spacer(minLength: 6)
+                    if settings.lyricsEnabled && !t.demo { lyricsButton.frame(height: 30).padding(.top, -4) }
+                    likeButton(size: 16, box: 30, demo: t.demo).padding(.top, -4)
+                    if !t.demo { sourceSwitcher.padding(.top, -4).padding(.trailing, -3) }
+                }
+                .frame(height: 40, alignment: .top)
+                .animation(.easeInOut(duration: 0.3), value: t.key)
+                Spacer(minLength: 0)
+                // 20 updates a second while playing, so the played part glides.
+                TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !t.playing || t.demo)) { ctx in
+                    let pos = position(t, at: ctx.date)
+                    StudioWave(track: t.key, fraction: PlayerClock.fraction(position: pos, duration: t.duration), position: pos,
+                               duration: t.duration, accent: accent, enabled: !t.demo && t.duration > 0 && np.canControl) { np.seek(to: $0 * t.duration) }
+                }
+                .frame(height: 34)
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    shuffleButton(size: 13, box: 28, accent: accent, demo: t.demo)
+                    Spacer(minLength: 2)
+                    ControlButton(symbol: "backward.fill", size: 17, box: 32) { np.previous() }
+                    Spacer(minLength: 2)
+                    ControlButton(symbol: t.playing ? "pause.fill" : "play.fill", size: 25, box: 36) { np.playPause() }
+                    Spacer(minLength: 2)
+                    ControlButton(symbol: "forward.fill", size: 17, box: 32) { np.next() }
+                    Spacer(minLength: 2)
+                    repeatButton(size: 13, box: 28, accent: accent, demo: t.demo)
+                    Spacer(minLength: 2)
+                    VolumeControl(open: volumeOpen, sliderWidth: 58)
+                        .padding(.trailing, -4)
+                }
+                .frame(height: 30)
+                .onAppear { np.refreshModes() }
+                .disabled(!np.canControl || t.demo)
+                .opacity(np.canControl || t.demo ? 1 : 0.35)
+                .help(np.canControl || t.demo ? "" : L("openToControl", appName(np.bundleID ?? "")))
+                .animation(NotchMoves.change, value: volumeOpen.value)
+            }
+            .frame(height: cover)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    /// Cinematic: a wide picture made from the cover, a big title over the dark side, the play button on a disc.
+    private var cinematicPlayer: some View {
+        let t = track
+        let accent = NotchInk.legible(t.accent)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Marquee(text: t.title, font: .system(size: 21, weight: .bold), color: NotchInk.text, height: 26, rolling: true)
+                    HStack(spacing: 6) {
+                        Text(t.artist)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.white.opacity(0.7))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .help(t.artist)
+                        if !t.demo { sourceSwitcher.scaleEffect(0.92, anchor: .leading) }
+                    }
+                }
+                .frame(maxWidth: 250, alignment: .leading)
+                .shadow(color: .black.opacity(0.55), radius: 6, y: 1)
+                .id(t.key)
+                .transition(.opacity.combined(with: .offset(y: 4)))
+                Spacer(minLength: 0)
+            }
+            .frame(height: 70)
+            .animation(.easeInOut(duration: 0.35), value: t.key)
+            // The picture runs to the panel's right edge and up to the camera's band.
+            .background(alignment: .topTrailing) {
+                CinematicArt(image: t.artwork, accent: t.accent, key: t.key, lead: ui.notchH)
+                    .frame(width: 300, height: 104 + ui.notchH)
+                    .offset(x: NotchState.hPad, y: -NotchState.topPad - ui.notchH)
+            }
+            TimelineView(.animation(minimumInterval: 1.0 / 20, paused: !t.playing || t.demo)) { ctx in
+                let pos = position(t, at: ctx.date)
+                CineProgress(fraction: PlayerClock.fraction(position: pos, duration: t.duration), position: pos, duration: t.duration,
+                             enabled: !t.demo && t.duration > 0 && np.canControl) { np.seek(to: $0 * t.duration) }
+            }
+            .frame(height: 20)
+            Spacer(minLength: 4)
+            HStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    likeButton(size: 17, box: 32, demo: t.demo)
+                    if settings.lyricsEnabled && !t.demo { lyricsButton }
+                }
+                .padding(.leading, -8)
+                .frame(width: 84, alignment: .leading)
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    shuffleButton(size: 14, box: 30, accent: accent, demo: t.demo)
+                    ControlButton(symbol: "backward.fill", size: 18, box: 34) { np.previous() }
+                    PlayDisc(playing: t.playing, size: 40) { np.playPause() }
+                    ControlButton(symbol: "forward.fill", size: 18, box: 34) { np.next() }
+                    repeatButton(size: 14, box: 30, accent: accent, demo: t.demo)
+                }
+                .onAppear { np.refreshModes() }
+                .disabled(!np.canControl || t.demo)
+                .opacity(np.canControl || t.demo ? 1 : 0.35)
+                .help(np.canControl || t.demo ? "" : L("openToControl", appName(np.bundleID ?? "")))
+                Spacer(minLength: 0)
+                VolumeControl(open: volumeOpen, sliderWidth: 52)
+                    .padding(.trailing, -4)
+                    .frame(width: 84, alignment: .trailing)
+                    .disabled(t.demo)
+            }
+            .frame(height: 42)
+            .animation(NotchMoves.change, value: volumeOpen.value)
+        }
+    }
+
     private var fullPlayer: some View {
         VStack(spacing: 6) {
             HStack(spacing: 14) {
@@ -10249,11 +11122,12 @@ struct NotchView: View {
                     .scaleEffect(settings.style != .basic && !np.isPlaying ? 0.9 : 1)
                     .shadow(color: np.accent.opacity(settings.style != .basic && np.isPlaying ? 0.5 : 0.35),
                             radius: settings.style != .basic && np.isPlaying ? 14 : 10, y: 3)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.65), value: np.isPlaying)
+                    .animation(NotchMoves.pop, value: np.isPlaying)
                     .modifier(Tilt(enabled: settings.style != .basic, size: 56))
                     .onTapGesture { np.openPlayer() }
                 VStack(alignment: .leading, spacing: 2) {
-                    Marquee(text: np.title, font: .system(size: 15, weight: .semibold), color: .white, height: 19)
+                    // A long title reads itself once when it comes in (a few passes, then it rests; hover rolls it again).
+                    Marquee(text: np.title, font: .system(size: 15, weight: .semibold), color: .white, height: 19, rolling: true)
                     Marquee(text: np.artist, font: .system(size: 13, weight: .medium), color: .white.opacity(0.65), height: 17)
                 }
                 // Glass lets the background through, so the text gets a soft shadow to stay readable.
@@ -10269,7 +11143,7 @@ struct NotchView: View {
                 let pos = np.currentPosition(at: ctx.date)
                 HStack(spacing: 10) {
                     Text(fmt(pos)).frame(width: 34, alignment: .leading)
-                    ProgressBar(fraction: np.duration > 0 ? pos / np.duration : 0) { np.seek(to: $0 * np.duration) }
+                    ProgressBar(fraction: np.duration > 0 ? pos / np.duration : 0, tint: np.accent) { np.seek(to: $0 * np.duration) }
                     Text("-" + fmt(max(np.duration - pos, 0))).frame(width: 38, alignment: .trailing)
                 }
                 .font(.system(size: 11, weight: .medium).monospacedDigit())
@@ -10284,10 +11158,6 @@ struct NotchView: View {
                             .accessibilityLabel(L(np.liked ? "unlikeSong" : "likeSong"))
                     }
                     if settings.lyricsEnabled { lyricsButton }
-                    if settings.mirrorEnabled {
-                        ControlButton(symbol: "camera", size: 15, color: .white.opacity(0.7), box: 34) { ui.mirrorOn = true }
-                            .help(L("cameraMirror"))
-                    }
                 }
                 // The glyphs line up with the cover and the time above them, not their invisible boxes.
                 .padding(.leading, -9)
@@ -10315,7 +11185,10 @@ struct NotchView: View {
                 }
                 .onAppear { np.refreshModes() }
                 .padding(.horizontal, settings.style == .basic ? 0 : 6)
-                .modifier(Surface(style: settings.style, shape: Capsule(), fallback: 0, elevated: 0.05))
+                // Light at rest, so it doesn't outweigh the title; the full surface comes up under the pointer.
+                .modifier(ControlsPod(style: settings.style, lit: controlsHover.value))
+                .onHover { controlsHover.value = $0 }
+                .animation(.easeOut(duration: 0.18), value: controlsHover.value)
                 // The system only lets us control the app it is currently reporting.
                 .disabled(!np.canControl)
                 .opacity(np.canControl ? 1 : 0.35)
@@ -10327,7 +11200,7 @@ struct NotchView: View {
                 }
                 .padding(.trailing, -3)
                 .frame(width: 106, alignment: .trailing)
-                .animation(.spring(response: 0.3, dampingFraction: 0.85), value: volumeOpen.value)
+                .animation(NotchMoves.change, value: volumeOpen.value)
             }
         }
     }
@@ -10391,8 +11264,8 @@ struct NotchView: View {
         .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.04)))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
             .strokeBorder(Color.white.opacity(0.24), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
-        .animation(reduce ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86), value: ui.dropTargeted)
-        .animation(reduce ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86), value: ui.launcherDropTargeted)
+        .animation(reduce ? .easeOut(duration: 0.12) : NotchMoves.touch, value: ui.dropTargeted)
+        .animation(reduce ? .easeOut(duration: 0.12) : NotchMoves.touch, value: ui.launcherDropTargeted)
     }
 
     /// One of the two destinations while something is carried in (see NotchView.dropSurface). Lit, it gets a
@@ -10456,7 +11329,7 @@ struct NotchDrop: DropDelegate {
         let shortcut = overShortcut(info)
         dropExited(info: info)
         if shortcut { return Launcher.shared.accept(providers) }
-        return withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { shelf.accept(providers) }
+        return withAnimation(NotchMoves.change) { shelf.accept(providers) }
     }
 }
 
@@ -10473,22 +11346,23 @@ struct NotchDrop: DropDelegate {
                             // A few files on a wide shelf: the empty room says what it's for.
                             if ui.paged && shelf.items.count < 4 { shelfRoom }
                         }
-                        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shelf.items)
+                        .animation(NotchMoves.change, value: shelf.items)
                     }
                     Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1, height: ui.paged ? 72 : 46).padding(.horizontal, 4)
                     VStack(spacing: ui.paged ? 10 : 4) {
                         // AirDrop (or Messages, Mail…) for the selection, or everything.
                         ControlButton(symbol: "square.and.arrow.up", size: 12, color: .white.opacity(0.7), box: 28) {
-                            shelf.share(shelf.selection.isEmpty ? shelf.items : shelf.items.filter { shelf.selection.contains($0.id) })
+                            ui.onShare?(shelf.shareEntries)
                         }
-                        .help(L("shareShelf"))
+                        .help(shelf.shareTitle)
+                        .accessibilityLabel(shelf.shareTitle)
                         // With a selection the trash removes just that, otherwise everything.
-                        ControlButton(symbol: "trash", size: 12, color: .white.opacity(0.7), box: 28) {
-                            withAnimation(.spring(response: 0.35)) {
+                        ControlButton(symbol: "trash", size: 12, color: .white.opacity(0.7), box: 28, label: shelf.trashTitle) {
+                            withAnimation(NotchMoves.change) {
                                 shelf.selection.isEmpty ? shelf.clear() : shelf.remove(shelf.selection)
                             }
                         }
-                        .help(shelf.selection.isEmpty ? L("clearShelf") : L("removeSelected", shelf.selection.count))
+                        .help(shelf.trashTitle)
                     }
                 }
                 .padding(.horizontal, 4).padding(.vertical, 6)
@@ -10606,7 +11480,7 @@ struct NotchDrop: DropDelegate {
                                 ? .opacity : .opacity.combined(with: .offset(y: -10)))
             }
         }
-        .animation(.spring(response: 0.55, dampingFraction: 0.86), value: ui.question.map { $0.id + ($0.question ?? "") })
+        .animation(NotchMoves.settle, value: ui.question.map { $0.id + ($0.question ?? "") })
         .padding(.top, ui.notchH + NotchState.topPad)
         .padding(.horizontal, NotchState.hPad)
         .padding(.bottom, NotchState.bottomPad)
@@ -10623,20 +11497,32 @@ struct NotchDrop: DropDelegate {
         // Beside the camera, like status lights built into the bezel: volume on the left, mic on the right.
         // A notice is only that: none of the open notch's buttons beside the camera.
         .overlay(alignment: .top) { if ui.toast == nil { ears } }
+        .overlay(alignment: .topLeading) { if ui.toast == nil { leadingCorner } }
         .overlay(alignment: .topTrailing) { if ui.toast == nil { corner } }
     }
 
-    /// In the band beside the camera, at the far end: ask Nusy, and the menu (also on a right click).
-    private var corner: some View {
+    /// In the band beside the camera, at the near end: what can be done from here (ask Nusy, the mirror).
+    /// Both ends hold their buttons, so the band is balanced around the camera.
+    private var leadingCorner: some View {
         HStack(spacing: 2) {
             if settings.commandBarEnabled {
                 // The notch closes first, then the typing bubble comes out of it: never one over the other.
                 CornerButton(symbol: "sparkle", help: L("cmd.menu")) { if let ask = ui.onAsk { ask() } else { CommandBar.shared.show() } }
             }
-            CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
+            // The camera lives with the camera, not among the music's buttons.
+            if settings.mirrorEnabled && !ui.mirrorOn {
+                CornerButton(symbol: "camera", help: L("cameraMirror")) { ui.mirrorOn = true }
+            }
         }
-        .padding(.trailing, NotchState.hPad - 6)
+        .padding(.leading, NotchState.hPad - 6)
         .frame(height: ui.notchH)
+    }
+
+    /// At the far end: the menu (also on a right click).
+    private var corner: some View {
+        CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
+            .padding(.trailing, NotchState.hPad - 6)
+            .frame(height: ui.notchH)
     }
 
     private var ears: some View {
@@ -10667,8 +11553,8 @@ struct NotchDrop: DropDelegate {
         }
         .frame(maxWidth: .infinity)
         .frame(height: ui.notchH)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: ui.level)
-        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: mic.muted)
+        .animation(NotchMoves.change, value: ui.level)
+        .animation(NotchMoves.change, value: mic.muted)
     }
 
     private func levelView(_ l: NotchState.Level) -> some View {
@@ -10685,7 +11571,7 @@ struct NotchDrop: DropDelegate {
                     }
                 }
                 .frame(width: 64, height: 5)
-                .animation(.spring(response: 0.2, dampingFraction: 0.85), value: v)
+                .animation(NotchMoves.touch, value: v)
             }
         }
         .foregroundColor(.white.opacity(0.9))
@@ -10740,51 +11626,95 @@ struct NotchDrop: DropDelegate {
         let extra = all.count - rows
         // What's waiting always shows; the chip turns through the rest.
         let start = extra > 0 ? activityPage.value % all.count : 0
-        let shown = extra > 0 ? (0..<rows).map { all[($0 + start) % all.count] } : Array(all.prefix(rows))
-        let visible = extra > 0 && all.contains(where: { $0.state == .waiting }) ? Array(all.prefix(rows)) : shown
+        let waiting = all.contains(where: { $0.state == .waiting })
+        let isRequest: (Activity) -> Bool = { $0.state == .waiting }
+        // With a request up, "+N" pages through the rest around it (see ActivityBrowse); Back restores the rows.
+        let browse = extra > 0 ? ui.browse : nil
+        let slots: [Activity?] = browse.map { ActivityBrowse.rows(all, rows: rows, page: $0, pinned: isRequest) }
+            ?? (extra > 0 && !waiting ? (0..<rows).map { all[($0 + start) % all.count] } : Array(all.prefix(rows)))
+        let visible = slots.compactMap { $0 }
         return VStack(spacing: 0) {
-            ForEach(visible) { item in
+            ForEach(slots.enumerated().map { ActivitySlot(id: $0.element?.id ?? "empty-\($0.offset)", item: $0.element) }) { slot in
+              if let item = slot.item {
                 ActivityRow(item: item, activities: activities, onPlan: { ui.planID = $0.id; ui.plan = $0 },
                             // Held, a question asked in a listed row opens in full only when asked to.
                             onChoice: ui.held == nil ? nil : { a in ui.heldAsked.insert(NotchState.askKey(a)) })
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(item.state == .waiting ? Color.orange.opacity(0.10) : .clear)
+                        .padding(.horizontal, -5))
+                    .overlay(alignment: .bottom) {
+                        if item.id != visible.last?.id {
+                            Rectangle().fill(Color.white.opacity(0.09)).frame(height: 1).padding(.leading, 42)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     .transition(.opacity.combined(with: .move(edge: .top)))
+              } else {
+                // The last page is short: the empty slot keeps the rows below where they were.
+                Color.clear.frame(height: NotchState.activityHeight)
+              }
             }
         }
+        .frame(height: NotchState.activityHeight * CGFloat(rows), alignment: .top)
         .overlay(alignment: .topTrailing) {
-            if extra > 0 && !all.contains(where: { $0.state == .waiting }) {
-                Button { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { activityPage.value += rows } } label: {
-                    Text("+\(extra)").font(.system(size: 10.5, weight: .semibold).monospacedDigit())
-                        .foregroundColor(.white.opacity(0.85))
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
-                        .padding(6).contentShape(Rectangle())
+            if extra > 0 {
+                let browseChips = browse != nil || waiting
+                let more = browse.map { ActivityBrowse.remaining(all, rows: rows, page: $0, pinned: isRequest) } ?? extra
+                HStack(spacing: 0) {
+                    if browse != nil {
+                        Button { withAnimation(NotchMoves.change) { ui.browse = nil } } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "chevron.left").font(.system(size: 8.5, weight: .bold))
+                                Text(L("back")).font(.system(size: 10.5, weight: .semibold))
+                            }
+                            .modifier(ActivityChip())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("back"))
+                    }
+                    if more > 0 || !browseChips {
+                        Button {
+                            withAnimation(NotchMoves.change) {
+                                // A request on screen stays put: page around it instead of turning the rows.
+                                if browseChips { ui.browse = (browse ?? 0) + 1 } else { activityPage.value += rows }
+                            }
+                        } label: {
+                            Text("+\(more)").font(.system(size: 10.5, weight: .semibold).monospacedDigit()).modifier(ActivityChip())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("seeAllActivities", all.count))
+                        .accessibilityLabel(L("seeAllActivities", all.count))
+                    }
                 }
-                .buttonStyle(.plain)
+                .padding(.horizontal, 3)
                 .offset(x: 6, y: -6)
             }
         }
-        .animation(.spring(response: 0.38, dampingFraction: 0.8), value: activities.items)
+        .animation(NotchMoves.change, value: activities.items)
     }
 
     /// One page at a time, sliding sideways, with the tabs below.
     private var pagedSections: some View {
         let current = ui.currentPage
         let forward = ui.pageForward
+        let still = settings.effectiveMotion == .minimal
         return VStack(spacing: 0) {
             ZStack(alignment: .top) {
                 pageContent(current)
                     .id(current)
-                    .transition(.asymmetric(
+                    .transition(still ? .opacity : .asymmetric(
                         insertion: .modifier(active: SoftSwap(amount: 0.7), identity: SoftSwap(amount: 0))
                             .combined(with: .offset(x: forward ? 46 : -46)),
                         removal: .opacity.combined(with: .offset(x: forward ? -46 : 46))))
             }
-            // Shorter pages sit in the middle of the shared height.
-            .frame(height: ui.pagedHeight, alignment: .center)
-            NotchTabs(pages: ui.pages, current: current, accent: np.accent, mainIsFocus: !ui.showMedia, shelf: shelf.items.count,
-                      activities: activities.items.count, waiting: activities.waiting) { ui.choose($0) }
+            // Shorter pages share the tallest one's height, so the tabs never move under the pointer.
+            // Lists (agents, shelf) start at the top like lists do; the player and the shortcuts sit in the middle.
+            .frame(height: ui.pagedHeight, alignment: current == .activities || current == .shelf ? .top : .center)
+            NotchTabs(pages: ui.pages, current: current, musicTint: np.accent, focusTint: foco.color, mainIsFocus: !ui.showMedia,
+                      shelf: shelf.items.count, activities: activities.items.count, pending: activities.pendingCount,
+                      peek: { ui.peek($0) }) { ui.choose($0) }
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.86), value: current)
+        .animation(still ? .easeOut(duration: 0.12) : NotchMoves.settle, value: current)
     }
 
     @ViewBuilder private func pageContent(_ p: NotchState.Page) -> some View {
@@ -10796,8 +11726,18 @@ struct NotchDrop: DropDelegate {
                 if ui.showMedia { mediaSection }
             }
         case .shelf: shelfSection
-        case .activities: activitySection
-        case .launcher: LauncherView(launcher: Launcher.shared, accent: np.accent, big: true).frame(height: ui.launcherHeight(big: true))
+        case .activities:
+            VStack(spacing: 0) {
+                activitySection
+                // The page shares the tallest one's height: the room left under the rows shows the plan's next steps.
+                let spare = ui.pagedHeight - NotchState.activityHeight * CGFloat(min(ui.activityRows, activities.items.count))
+                if spare >= PlanPeek.minHeight, ui.browse == nil,
+                   let a = activities.items.first(where: { $0.hasPlan && !$0.finished && $0.state != .waiting }) {
+                    PlanPeek(item: a, height: spare) { ui.planID = a.id; ui.plan = a }
+                        .transition(.opacity)
+                }
+            }
+        case .launcher: LauncherView(launcher: Launcher.shared, accent: np.accent, big: true, flat: settings.playerLayout == .studio).frame(height: ui.launcherHeight(big: true))
         }
     }
 
@@ -10835,7 +11775,7 @@ struct NotchDrop: DropDelegate {
             }
             if ui.showLauncher {
                 hairline
-                LauncherView(launcher: Launcher.shared, accent: np.accent)
+                LauncherView(launcher: Launcher.shared, accent: np.accent, flat: settings.playerLayout == .studio)
                     .frame(height: ui.launcherHeight)
                     .modifier(rise(4))
             }
@@ -11023,6 +11963,64 @@ struct AddOnsList: View {
     }
 }
 
+/// One site, app or Shortcut in Settings. Its buttons stay quiet until the pointer is on the row.
+struct LauncherSettingsRow: View {
+    let item: LaunchItem
+    let icon: NSImage?
+    let first: Bool
+    let last: Bool
+    @StateObject private var hover = Box(false)
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Group {
+                if let icon {
+                    Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+                } else {
+                    Image(systemName: item.kind == .shortcut ? "square.stack.3d.up.fill" : "globe").foregroundColor(.secondary)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(width: 32, height: 32)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.08)))
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(item.kind == .site ? Self.short(item.target) : L("kind." + item.kind.rawValue))
+                    .font(.system(size: 11.5)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                button("chevron.up", L("moveUp"), off: first) { Launcher.shared.move(item, by: -1) }
+                button("chevron.down", L("moveDown"), off: last) { Launcher.shared.move(item, by: 1) }
+                button("xmark", L("remove"), off: false) { Launcher.shared.remove(item) }
+            }
+            .opacity(hover.value ? 1 : 0.5)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.white.opacity(hover.value ? 0.055 : 0)))
+        .contentShape(Rectangle())
+        .onHover { hover.value = $0 }
+        .animation(.easeOut(duration: 0.12), value: hover.value)
+    }
+
+    private func button(_ symbol: String, _ name: String, off: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 11, weight: .semibold)).foregroundColor(.white.opacity(off ? 0.25 : 0.85))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(off).help(name).accessibilityLabel(name + ", " + item.title)
+    }
+
+    /// "https://www.youtube.com/" reads as youtube.com.
+    static func short(_ target: String) -> String {
+        var t = target
+        for p in ["https://", "http://", "www."] where t.hasPrefix(p) { t.removeFirst(p.count) }
+        return t.hasSuffix("/") ? String(t.dropLast()) : t
+    }
+}
+
 /// Which sites, apps and Shortcuts sit at the bottom of the open notch.
 struct LauncherSettings: View {
     @ObservedObject var settings = Settings.shared
@@ -11036,31 +12034,14 @@ struct LauncherSettings: View {
             Toggle(L("launcherShow"), isOn: $settings.launcherEnabled).toggleStyle(SettingsSwitchStyle()).font(.system(size: 13))
             Text(L("launcherHint")).font(.system(size: 11.5)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
             if settings.launcherEnabled {
-                ForEach(launcher.items) { item in
-                    HStack(spacing: 8) {
-                        Group {
-                            if let img = launcher.icons[item.target] {
-                                Image(nsImage: img).resizable().interpolation(.high)
-                            } else {
-                                Image(systemName: item.kind == .shortcut ? "square.stack.3d.up.fill" : "globe").foregroundColor(.secondary)
-                            }
-                        }
-                        .frame(width: 18, height: 18)
-                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(item.title).font(.system(size: 12))
-                            Text(item.kind == .site ? item.target : L("kind." + item.kind.rawValue))
-                                .font(.system(size: 11)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button { launcher.move(item, by: -1) } label: { Image(systemName: "chevron.up") }
-                            .buttonStyle(.borderless).disabled(launcher.items.first == item)
-                        Button { launcher.move(item, by: 1) } label: { Image(systemName: "chevron.down") }
-                            .buttonStyle(.borderless).disabled(launcher.items.last == item)
-                        Button { launcher.remove(item) } label: { Image(systemName: "minus.circle.fill").foregroundColor(.secondary) }
-                            .buttonStyle(.borderless).help(L("remove"))
+                VStack(spacing: 2) {
+                    ForEach(launcher.items) { item in
+                        LauncherSettingsRow(item: item, icon: launcher.icons[item.target],
+                                            first: launcher.items.first == item, last: launcher.items.last == item)
                     }
                 }
+                .padding(.horizontal, -8)   // the rows' own inset: the icons line up with the text above
+                .animation(SettingsMotion.on ? .spring(response: 0.32, dampingFraction: 0.85) : nil, value: launcher.items)
                 HStack(spacing: 6) {
                     TextField(L("launcherSitePlaceholder"), text: $site.value)
                         .textFieldStyle(SettingsFieldStyle()).controlSize(.small)
@@ -11172,7 +12153,7 @@ struct MotionSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             SettingsTabs(all: Settings.Motion.allCases, selection: $settings.motion, title: \.title)
-            Text(L("motionHint"))
+            Text(L("motionHint." + settings.motion.rawValue))
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -11184,10 +12165,10 @@ struct MotionSettings: View {
             }
             .disabled(settings.motion == .minimal)
             .opacity(settings.motion == .minimal ? 0.5 : 1)
-            Toggle(L("magnetism"), isOn: $settings.magnetism)
-                .toggleStyle(SettingsSwitchStyle())
-                .controlSize(.small)
-                .font(.system(size: 13))
+            Divider()
+            SettingsToggleRow(title: L("magnetism"), isOn: $settings.magnetism)
+            Divider()
+            SettingsToggleRow(title: L("quietInFullscreen"), detail: L("quietInFullscreenHint"), isOn: $settings.quietInFullscreen)
             if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 Label(L("reduceMotionOn"), systemImage: "figure.walk")
                     .font(.system(size: 11)).foregroundColor(.orange)
@@ -11212,9 +12193,12 @@ struct AgentPrefs: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Toggle(L("privateAgents"), isOn: $settings.privateAgents)
-            Toggle(L("duckForAgents"), isOn: $settings.duckForAgents)
-            Toggle(L("agentActions"), isOn: $settings.agentActions)
+            SettingsToggleRow(title: L("privateAgents"), isOn: $settings.privateAgents)
+            Divider()
+            SettingsToggleRow(title: L("duckForAgents"), isOn: $settings.duckForAgents)
+            Divider()
+            SettingsToggleRow(title: L("agentActions"), isOn: $settings.agentActions)
+            Divider()
             Text(L("approveKeys")).font(.system(size: 11.5)).foregroundColor(.secondary)
             HStack {
                 Button(L("verifyAgents")) { verify() }.controlSize(.small).disabled(checking.value)
@@ -12565,7 +13549,7 @@ final class CommandBar: NSObject, NSWindowDelegate {
             if !still {
                 p.hasShadow = false
                 DispatchQueue.main.async { [weak self] in
-                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) { self?.model.grown = true }
+                    withAnimation(NotchMoves.change) { self?.model.grown = true }
                 }
                 // The shadow follows the final shape.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { p.hasShadow = true; p.invalidateShadow() }
@@ -12697,7 +13681,7 @@ struct CommandBarView: View {
             }
         }
         .frame(width: NusyDiscovery.width, height: NusyDiscovery.panelHeight(count: model.ideas.items.count, open: model.ideas.open), alignment: .top)
-        .animation(still ? .easeOut(duration: 0.12) : .spring(response: 0.3, dampingFraction: 0.86), value: model.ideas.open)
+        .animation(still ? .easeOut(duration: 0.12) : NotchMoves.change, value: model.ideas.open)
         .environment(\.colorScheme, .dark)
     }
 
@@ -13056,6 +14040,67 @@ final class HostingView<V: View>: NSHostingView<V> {
     override func menu(for event: NSEvent) -> NSMenu? { menuProvider?() ?? super.menu(for: event) }
 }
 
+/// Which displays have a window in full screen (a film, a game, a full-screen app). Checked when the
+/// space or the front app changes, and again as the full-screen animation settles; no polling.
+final class FullscreenWatch {
+    static let shared = FullscreenWatch()
+    private(set) var covered: Set<CGDirectDisplayID> = []
+    private var observers: [NSObjectProtocol] = []
+
+    private init() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification,
+                     NSWorkspace.didTerminateApplicationNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.soon() })
+        }
+        observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                                object: nil, queue: .main) { [weak self] _ in self?.soon() })
+        check()
+    }
+
+    /// Entering or leaving full screen animates for about a second: look now and as it settles.
+    private func soon() {
+        check()
+        for delay in [0.4, 1.0, 2.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.check() }
+        }
+    }
+
+    func check() {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]],
+              let primary = NSScreen.screens.first else { covered = []; return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        var found: Set<CGDirectDisplayID> = []
+        for screen in NSScreen.screens {
+            // The screen's frame in window-list coordinates (origin at the top left of the primary display).
+            let f = screen.frame
+            let frame = CGRect(x: f.minX, y: primary.frame.maxY - f.maxY, width: f.width, height: f.height)
+            func bounds(_ w: [String: Any]) -> CGRect? {
+                (w[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+            }
+            // In full screen the system lays its own black strip across the top (where the menu bar was);
+            // a maximized window with the Dock hidden can match the size, never this.
+            let strip = list.contains { w in
+                guard (w[kCGWindowLayer as String] as? Int) == Int(CGWindowLevelForKey(.mainMenuWindow)),
+                      let r = bounds(w) else { return false }
+                return abs(r.minY - frame.minY) < 2 && abs(r.minX - frame.minX) < 2 && r.width >= frame.width - 2
+            }
+            let top = screen.safeAreaInsets.top + 2
+            let full = list.contains { w in
+                guard (w[kCGWindowLayer as String] as? Int) == 0,
+                      (w[kCGWindowOwnerPID as String] as? Int32) != me,
+                      (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                      let r = bounds(w) else { return false }
+                guard abs(r.minX - frame.minX) < 2, r.width >= frame.width - 2, r.maxY >= frame.maxY - 2 else { return false }
+                // Over the menu bar's place (a display without a notch), or just under the notch with the strip.
+                return abs(r.minY - frame.minY) < 2 || (strip && r.minY <= frame.minY + top)
+            }
+            if full { found.insert(screen.displayID) }
+        }
+        covered = found
+    }
+}
+
 extension NSScreen {
     var displayID: CGDirectDisplayID {
         (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0
@@ -13096,6 +14141,8 @@ final class NotchController {
     }
     /// Opens the notch whatever it holds, to try the motion and size settings.
     var previewUntil = Date.distantPast
+    /// Until when the layout preview shows its example song (only while nothing plays).
+    var demoUntil = Date.distantPast
     var levelUntil = Date.distantPast
     private var swipe: CGFloat = 0
     private var swiped = false
@@ -13124,11 +14171,27 @@ final class NotchController {
                                                    activities: activities, mic: mic))
         host.menuProvider = { [weak self] in self.map { NotchMenu.build(for: $0, shelf: shelf) } }
         ui.onAsk = { [weak self] in self?.askNusy() }
+        ui.onShare = { [weak host] entries in
+            guard !entries.isEmpty, let host, let window = host.window else { return }
+            let payload: [Any] = entries.map { entry in
+                switch entry.kind {
+                case .file: return URL(fileURLWithPath: entry.value)
+                case .link: return URL(string: entry.value) ?? entry.value
+                case .text: return entry.value
+                }
+            }
+            let point = host.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            let anchor = host.bounds.contains(point) ? point : CGPoint(x: host.bounds.midX, y: host.bounds.midY)
+            NSSharingServicePicker(items: payload).show(relativeTo: CGRect(origin: anchor, size: CGSize(width: 1, height: 1)), of: host, preferredEdge: .minY)
+        }
         ui.onMenu = { [weak self] in
             guard let self else { return }
             let mouse = NSEvent.mouseLocation
-            // Under the button, as any menu of a button.
-            NotchMenu.build(for: self, shelf: shelf).popUp(positioning: nil, at: NSPoint(x: mouse.x - 12, y: mouse.y - 16), in: nil)
+            // Under the button, as any menu of a button, but below the menu bar: a menu that starts inside
+            // the bar gets its top hidden behind a scroll arrow, and it creeps along as the pointer moves up.
+            let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+            let top = min(mouse.y - 16, (screen?.visibleFrame.maxY ?? mouse.y) - 4)
+            NotchMenu.build(for: self, shelf: shelf).popUp(positioning: nil, at: NSPoint(x: mouse.x - 12, y: top), in: nil)
         }
         // The panel has a fixed frame; without this every redraw also recomputes window constraints.
         host.sizingOptions = []
@@ -13165,7 +14228,7 @@ final class NotchController {
     /// Quick squash-and-stretch, like the island reacting to something new.
     /// A request arriving below the rest: a quiet rise, only a fade with Reduce Motion.
     static var incomingMotion: Animation {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.88)
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? .easeOut(duration: 0.2) : NotchMoves.settle
     }
 
     /// A request needs the person: it brings up the agents' page, unless the pointer is already in
@@ -13260,7 +14323,10 @@ final class NotchController {
         if fileDrag != ui.dragging { ui.dragging = fileDrag }
         // While something is carried in, the notch shows only the big drop zone.
         let showShelf = !shelf.isEmpty || fileDrag
-        let showMedia = np.hasMedia && !fileDrag
+        // Settings is previewing a layout with nothing playing: an example song, never sent to a player.
+        let demo = !np.hasMedia && Date() < demoUntil
+        if ui.demoPlayer != demo { ui.demoPlayer = demo }
+        let showMedia = (np.hasMedia || demo) && !fileDrag
         let showFocus = foco.session != nil && !fileDrag
         if ui.showMedia != showMedia { ui.showMedia = showMedia }
         if ui.showShelf != showShelf { ui.showShelf = showShelf }
@@ -13272,7 +14338,7 @@ final class NotchController {
         updateLyric(fileDrag: fileDrag)
         // Held (the pointer is inside): only what was listed when it came in, in the same places.
         let held = ui.held.map(Set.init)
-        let listed = ui.held.map { ids in ids.compactMap { id in activities.items.first { $0.id == id } } } ?? activities.items
+        let listed = ApprovalTarget.listed(held: ui.held, items: activities.items)
         // Held, a question takes the notch only if it was already up when the pointer came in (or was opened).
         let question = fileDrag ? nil : listed.first { $0.isChoice && (held == nil || ui.heldAsked.contains(NotchState.askKey($0))) }
         if ui.question != question { ui.question = question }
@@ -13288,11 +14354,11 @@ final class NotchController {
         // screen right now (it then gets its buttons in place, which moves nothing).
         let rowsOnScreen = question == nil && result == nil && plan == nil && (!ui.paged || ui.currentPage == .activities)
         let inPlace = rowsOnScreen ? Set(listed.prefix(rows).map(\.id)) : []
-        let incoming = held == nil || fileDrag ? [] : Array(activities.items.filter {
-            $0.state == .waiting && !ui.heldAsked.contains(NotchState.askKey($0)) && !inPlace.contains($0.id)
-        }.prefix(2))
+        let incoming = fileDrag ? [] : ApprovalTarget.incoming(held: ui.held, heldAsked: ui.heldAsked, items: activities.items, inPlace: inPlace)
         if ui.incoming != incoming { withAnimation(Self.incomingMotion) { ui.incoming = incoming } }
         if ui.activityRows != rows { ui.activityRows = rows }
+        // "+N" pages only while there are more than fit.
+        if ui.browse != nil && listed.count <= rows { ui.browse = nil }
         // A clock on the right: Foco's countdown, or how long the activity has been going.
         let settings = Settings.shared
         let clockShown = np.hasMedia && (settings.closedLeft == .clock || settings.closedRight == .clock)
@@ -13302,7 +14368,9 @@ final class NotchController {
         if ui.scale != scale { ui.scale = scale }
         if ui.level != nil && Date() >= levelUntil { ui.level = nil }
 
-        let extended = NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
+        let full = Settings.shared.quietInFullscreen && FullscreenWatch.shared.covered.contains(s.displayID)
+        if ui.fullscreen != full { ui.fullscreen = full }
+        let extended = !full && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         var sz = ui.size(extended: extended)
         if ui.expanded && ui.nusyReply == nil { sz = CGSize(width: sz.width * scale, height: sz.height * scale) }
         let rect = NSRect(x: s.frame.midX - sz.width / 2, y: s.frame.maxY - sz.height, width: sz.width, height: sz.height)
@@ -13381,6 +14449,7 @@ final class NotchController {
             if !want { ui.planID = nil }
             // Closed, the order goes back to normal: next time a waiting request is at the top.
             if !want { ui.held = nil; ui.heldAsked = []; ui.incoming = [] }
+            if !want { ui.browse = nil }
             ui.expanded = want
             if want {
                 shelf.prune()
@@ -13391,6 +14460,12 @@ final class NotchController {
         }
         if inside { peekUntil = .distantPast; keyOpenUntil = .distantPast }
         if ui.expanded && rows > 0 { activities.markSeen() }
+        // What ⌃⌥↩ and ⌃⌥⌫ may answer: the request this notch presents first, and since when.
+        let shownRows = ui.browse.map { ActivityBrowse.rows(listed, rows: rows, page: $0, pinned: { $0.state == .waiting }).compactMap { $0 } }
+            ?? Array(listed.prefix(rows))
+        let order = ApprovalTarget.presented(expanded: ui.expanded, hidden: ui.mirrorOn || ui.toast != nil || ui.nusyReply != nil,
+                                             rowsOnScreen: rowsOnScreen, rows: shownRows, incoming: incoming, closedTop: activities.items.first)
+        ApprovalTarget.track(&ui.approval, expanded: ui.expanded, order: order, now: now)
         let lift = inside && !onNusy && !ui.expanded && !heldShut
         if ui.hovering != lift {
             ui.hovering = lift
@@ -13677,11 +14752,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// ⌃⌥↩ and ⌃⌥⌫ answer the oldest request, once it has been on screen for a moment.
+    /// ⌃⌥↩ and ⌃⌥⌫ answer the request the notch presents first, once it has been there for a moment.
     private func answerByKey(_ reply: String) {
-        // Only what's on screen: a request hidden behind others is never answered blind.
-        guard let a = activities.items.prefix(NotchState.maxActivities).first(where: { $0.state == .waiting && !$0.isChoice }),
-              Date().timeIntervalSince(a.updated ?? .distantPast) >= a.armDelay else { return }
+        // Brought up to date first: a request that just took the top place isn't armed yet.
+        tick()
+        // Only what's on screen: a request behind others, or one screen disagreeing with another, is never answered blind.
+        guard let a = ApprovalTarget.target(controllers.map(\.ui.approval), items: activities.items, now: Date()) else { return }
         activities.answer(a, reply)
         Haptics.play(.tap)
     }
@@ -13744,9 +14820,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         center.addObserver(forName: Settings.lidChanged, object: nil, queue: .main) { [weak self] _ in self?.lid.update() }
         center.addObserver(forName: Self.micToggleRequested, object: nil, queue: .main) { [weak self] _ in self?.toggleMic() }
-        center.addObserver(forName: Settings.previewRequested, object: nil, queue: .main) { [weak self] _ in
+        center.addObserver(forName: Settings.previewRequested, object: nil, queue: .main) { [weak self] note in
             guard let self, let c = self.mainController else { return }
-            c.previewUntil = Date().addingTimeInterval(2.5)
+            // A player layout was picked: shown with the music playing, or with an example song.
+            let layout = note.object as? String == PlayerLayout.key
+            c.previewUntil = Date().addingTimeInterval(layout ? DemoTrack.seconds : 2.5)
+            if layout {
+                c.demoUntil = c.previewUntil
+                if Settings.shared.pagesEnabled { c.ui.go(to: .main) }
+            }
             self.setTickRate(hot: true)
         }
 
