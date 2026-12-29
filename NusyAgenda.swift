@@ -67,6 +67,10 @@ enum NusyAgenda {
                 }
                 return (.init(icon: "video.fill", title: L("joiningCall"), detail: c.title, ok: true), false)
             }
+        case .cancelEvent(let which): return change(which, nil)
+        case .moveEvent(let which, let move?): return change(which, move)
+        case .moveEvent(_, nil):
+            return NotchCommand(title: L("agendaChange"), icon: "calendar", answers: true) { .init(icon: "calendar", title: L("agendaMoveWhen"), detail: nil, ok: false) }
         case .complete(let name):
             return NotchCommand(title: L("agendaReminders"), icon: "checkmark.circle", answers: true, completionIsDeferred: true) {
                 begin("checkmark.circle", .reminder) { done in
@@ -104,6 +108,96 @@ enum NusyAgenda {
                 }
             }
         }
+    }
+
+    // MARK: Cancelling and moving an event
+
+    /// Found, then asked about: nothing changes until the button is pressed, and it can be taken back.
+    private static func change(_ which: NusyAgendaIntent.Which, _ move: NusyAgendaIntent.Move?) -> NotchCommand {
+        NotchCommand(title: L("agendaChange"), icon: "calendar", answers: true, completionIsDeferred: true) {
+            begin("calendar", .event) { done in
+                let now = Date()
+                func say(_ title: String, _ detail: String? = nil, _ buttons: [NusyAction] = []) {
+                    done(.init(icon: "calendar", title: title, detail: detail, ok: !buttons.isEmpty), false)
+                    guard !buttons.isEmpty, NusyBubble.shared.isPresented, NusyBubble.shared.displayedText == title + (detail.map { "\n" + $0 } ?? "") else { return }
+                    NusyBubble.shared.offer(buttons, wait: 20)
+                }
+                let found = named(which, now)
+                guard let e = found.first else { return say(L("agendaNoSuchEvent")) }
+                guard found.count == 1 else {
+                    return say(L("agendaWhichEvent"), found.prefix(4).map { "• " + label($0) }.joined(separator: "\n") + (found.count > 4 ? "\n…" : ""))
+                }
+                // Others are in it, or it isn't yours to change: they could be told at once, with no taking it back.
+                guard !e.hasAttendees, e.calendar?.allowsContentModifications == true else {
+                    return say(L(e.hasAttendees ? "agendaHasGuests" : "agendaReadOnly"), label(e), [NusyAction(kind: .open, title: L("agendaOpenCalendar")) {
+                        if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") { NSWorkspace.shared.openApplication(at: u, configuration: .init()) }
+                        NusyBubble.shared.dismiss("button")
+                    }])
+                }
+                let once = e.hasRecurrenceRules ? "\n" + L("agendaOnlyThis") : ""
+                guard let move else {
+                    return say(L("agendaCancelAsk"), label(e) + once, [
+                        NusyAction(kind: .confirm, title: L("agendaCancelEvent")) { cancel(e) },
+                        NusyAction(kind: .cancel, title: L("agendaKeep")) { NusyBubble.shared.dismiss("button") }])
+                }
+                guard let to = move.applied(to: e.startDate, now: now, calendar: .current) else { return say(L("agendaMovePast")) }
+                guard to != e.startDate else { return say(L("agendaMoveSame"), label(e)) }
+                say(L("agendaMoveAsk", e.title ?? ""), spoken(.init(date: e.startDate, hasTime: !e.isAllDay)) + " → " + spoken(.init(date: to, hasTime: !e.isAllDay)) + once, [
+                    NusyAction(kind: .confirm, title: L("agendaMoveEvent")) { shift(e, to) },
+                    NusyAction(kind: .cancel, title: L("agendaKeep")) { NusyBubble.shared.dismiss("button") }])
+            }
+        }
+    }
+    private static func label(_ e: EKEvent) -> String { String((e.title ?? "").prefix(60)) + " · " + spoken(.init(date: e.startDate, hasTime: !e.isAllDay)) }
+    /// The events it could be, in the next two months or on the day that was said. Of a repeating one, only its next time.
+    private static func named(_ w: NusyAgendaIntent.Which, _ now: Date) -> [EKEvent] {
+        let c = Calendar.current
+        let from = max(now, w.day ?? now), to = w.day.flatMap { c.date(byAdding: .day, value: 1, to: $0) } ?? now.addingTimeInterval(60 * 86400)
+        guard to > from else { return [] }
+        let near = events(from, to).filter { w.fits($0.startDate, calendar: c) && (w.minutes == nil || !$0.isAllDay) }.sorted { $0.startDate < $1.startDate }
+        var series = Set<String>()
+        return NusyAgendaIntent.choose(w.name, among: near.map { $0.title ?? "" }).map { near[$0] }.filter { series.insert($0.calendarItemIdentifier).inserted }
+    }
+    /// The result, with Undo when it worked.
+    private static func changed(_ ok: Bool, _ title: String, _ e: EKEvent, undo: @escaping () -> Bool) {
+        refreshUpcoming()
+        let text = ok ? title + "\n" + label(e) : L("agendaFailed")
+        NusyBubble.shared.done(text, linger: NusyBubble.reading(text), expression: ok ? .happy : .confused)
+        guard ok else { return }
+        NusyBubble.shared.offer([NusyAction(kind: .undo, title: L("actUndo")) {
+            let back = undo()
+            refreshUpcoming()
+            NusyBubble.shared.done(L(back ? "agendaUndone" : "agendaFailed"), linger: 4, expression: back ? .happy : .confused)
+        }], wait: 15)
+    }
+    private static func cancel(_ e: EKEvent) {
+        // Changed or gone since it was asked about: `refresh` says so.
+        guard e.refresh() else { return changed(false, "", e) { false } }
+        let copy = duplicate(e)
+        let ok = (try? store.remove(e, span: .thisEvent, commit: true)) != nil
+        changed(ok, L("agendaCancelled"), copy) { (try? store.save(copy, span: .thisEvent, commit: true)) != nil }
+    }
+    private static func shift(_ e: EKEvent, _ to: Date) {
+        guard e.refresh() else { return changed(false, "", e) { false } }
+        let start: Date = e.startDate, end: Date = e.endDate
+        func put(_ s: Date) -> Bool {
+            e.startDate = s; e.endDate = s.addingTimeInterval(end.timeIntervalSince(start))
+            if (try? store.save(e, span: .thisEvent, commit: true)) != nil { return true }
+            e.rollback()
+            return false
+        }
+        changed(put(to), L("agendaMoved"), e) { put(start) }
+    }
+    /// What Undo puts back: macOS can't bring a removed event back, so it's made again, the same. Not saved until then.
+    private static func duplicate(_ e: EKEvent) -> EKEvent {
+        let n = EKEvent(eventStore: store)
+        n.calendar = e.calendar; n.title = e.title
+        n.isAllDay = e.isAllDay; n.timeZone = e.timeZone
+        n.startDate = e.startDate; n.endDate = e.endDate
+        n.location = e.location; n.structuredLocation = e.structuredLocation.map { $0.copy() as! EKStructuredLocation }
+        n.notes = e.notes; n.url = e.url; n.availability = e.availability
+        n.alarms = e.alarms?.map { $0.copy() as! EKAlarm }
+        return n
     }
 
     // MARK: Asking macOS, doing it, saying it

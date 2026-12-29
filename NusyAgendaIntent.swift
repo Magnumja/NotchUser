@@ -18,6 +18,9 @@ enum NusyAgendaIntent: Equatable {
     case complete(String)
     /// "Entra na reunião": the call that is on, or about to start.
     case join
+    /// "Cancela a reunião de amanhã", "adia a reunião para as 16h" (no `Move`: it wasn't said to when).
+    case cancelEvent(Which)
+    case moveEvent(Which, Move?)
     /// Every few hours or minutes: macOS's reminders don't do that, and a wrong one would be worse than none.
     case tooOften
 
@@ -47,6 +50,7 @@ enum NusyAgendaIntent: Equatable {
             if !name.isEmpty { return .complete(name) }
         }
         if matches(t, #"^(?:qual (?:e )?(?:o )?)?(?:meu )?proximo compromisso$|^(?:qual (?:e )?|quando (?:e |vai ser )?)?(?:a |o )?(?:minha |meu )?proxim[ao] (?:reuniao|compromisso|evento|call)$|^(?:what's |whats |when is |when's )?my next (?:event|meeting|appointment|call)$|^(?:cual es )?mi proxima? (?:cita|evento)$"#) != nil { return .next }
+        if let change = change(text, now, calendar) { return change }
         if let day = agendaDay(t) { return agenda(day, now, calendar) }
 
         // "Lembra de comprar pão", "não me deixa esquecer de ligar pro João": a reminder, once confirmed. Only with
@@ -208,6 +212,10 @@ enum NusyAgendaIntent: Equatable {
     /// The title, and the moment when there is one. Time words are only taken from the beginning or the end:
     /// those in the middle belong to the sentence.
     private static func split(_ raw: String, _ now: Date, _ c: Calendar, morning: Bool = false) -> (String, When?) {
+        let (s, f) = cutting(raw, now, c)
+        return (s, resolve(f, now, c, morning))
+    }
+    private static func cutting(_ raw: String, _ now: Date, _ c: Calendar) -> (String, Found) {
         var s = raw.trimmingCharacters(in: CharacterSet(charactersIn: " ,:;"))
         var f = Found()
         for _ in 0..<5 {
@@ -233,7 +241,7 @@ enum NusyAgendaIntent: Equatable {
         }
         s = s.replacingOccurrences(of: #"^(?:(?:de|d[ao]s?|que|pra|para|to|that|about|of|sobre)\s+)+(?:eu (?:tenho que|preciso|devo)\s+)?"#, with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: CharacterSet(charactersIn: " ,:;."))
-        return (String(s.prefix(1).uppercased() + s.dropFirst()).prefix(200).description, resolve(f, now, c, morning))
+        return (String(s.prefix(1).uppercased() + s.dropFirst()).prefix(200).description, f)
     }
 
     private static func take(_ kind: Int, _ m: [String], _ f: inout Found, _ now: Date, _ c: Calendar) -> Bool {
@@ -373,5 +381,133 @@ extension NusyAgendaIntent {
         let same = all.indices.filter { all[$0] == q }
         if !same.isEmpty { return same }
         return all.indices.filter { all[$0].count >= 3 && (all[$0].contains(q) || q.contains(all[$0])) }
+    }
+}
+
+// MARK: "Cancela a reunião de amanhã", "adia para as 16h"
+
+extension NusyAgendaIntent {
+    /// The event that was meant: its name, and the day and the minute of the day when they were said.
+    struct Which: Equatable {
+        var name: String; var day: Date? = nil; var minutes: Int? = nil
+        /// "Às 3": of the night or of the afternoon.
+        var bare = false
+        func fits(_ start: Date, calendar c: Calendar) -> Bool {
+            if let day, !c.isDate(start, inSameDayAs: day) { return false }
+            guard let minutes else { return true }
+            let at = c.component(.hour, from: start) * 60 + c.component(.minute, from: start)
+            return at == minutes || bare && at == (minutes + 720) % 1440
+        }
+    }
+    /// Where it goes: another day, another hour, or so many minutes later.
+    struct Move: Equatable {
+        var day: Date? = nil; var minutes: Int? = nil; var bare = false; var shift: Int? = nil
+        /// Nil when that moment is already gone.
+        func applied(to start: Date, now: Date, calendar c: Calendar) -> Date? {
+            var options: [Date?]
+            if let shift {
+                options = [shift % 1440 == 0 ? c.date(byAdding: .day, value: shift / 1440, to: start) : start.addingTimeInterval(Double(shift) * 60)]
+            } else {
+                let was = c.component(.hour, from: start) * 60 + c.component(.minute, from: start), to = minutes ?? was
+                func at(_ m: Int) -> Date? { c.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day ?? start) }
+                options = [at(to)]
+                // "Para as 4", of something at 15h: 16h, the nearer of the two.
+                if bare, to <= 720 { options = [to % 720, to % 720 + 720].sorted { abs($0 - was) < abs($1 - was) }.map(at) }
+            }
+            return options.compactMap { $0 }.first { $0 > now }
+        }
+    }
+
+    private static let meetings = "reuniao|reunioes|compromisso|evento|call|chamada|videochamada|meeting|appointment|event|reunion|cita|llamada|videollamada"
+    private static let nouns = "(?:" + meetings + "|consulta|aula|encontro|entrevista|almoco|jantar|dentista|medico|class|lunch|dinner|interview|clase)"
+    /// Things with a "cancel" of their own, or that aren't on a calendar.
+    private static let others = #"^(?:lembretes?|alarme|despertador|timer|temporizador|cronometro|rotina|musica|playlist|download|arquivo|pasta|volume|idioma|reminder|alarm|routine|song|file|folder|recordatorio)\b"#
+
+    /// Replaces each piece found in the folded words, in the real ones.
+    private static func swap(_ s: String, _ pattern: String, _ with: String) -> String {
+        var s = s
+        for _ in 0..<4 {
+            let t = fold(s)
+            guard t.count == s.count, let r = t.range(of: pattern, options: .regularExpression) else { break }
+            let a = t.distance(from: t.startIndex, to: r.lowerBound), b = t.distance(from: t.startIndex, to: r.upperBound)
+            s = String(s.prefix(a)) + with + String(s.dropFirst(b))
+        }
+        return s
+    }
+
+    private static func which(_ said: String, _ now: Date, _ c: Calendar) -> Which? {
+        var s = swap(said, #"\s+(?:da|na|do|no|from|on|de|en)\s+(?:minha\s+|meu\s+|my\s+|mi\s+|the\s+|la\s+)?(?:agenda|calendario|calendar)$"#, "")
+        guard matches(fold(s), #"\.[a-z0-9]{2,5}$"#) == nil else { return nil }
+        // Here "a reunião de amanhã" says when it is, so its "de" goes and the day is read.
+        s = swap(s, #"\s+(?:das|de las)\s+(?=\d)"#, " às ")
+        s = swap(s, #"\s+(?:de|da|do|deste|desta|del|of)\s+(?=(?:hoje|amanha|depois de amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|proxim[ao]|dia \d|manha$|tarde$|noite$|today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|hoy|manana|lunes|martes|miercoles|jueves|viernes)\b)"#, " ")
+        s = swap(s, #"(?<=\S)\s+(?:manha|tarde|noite)$"#, "")
+        let hour = matches(fold(s), clock) != nil || matches(fold(s), noon) != nil
+        let (title, f) = cutting(s, now, c)
+        guard f.offset == nil, f.repeats == nil else { return nil }
+        let name = swap(title, #"^(?:o|a|os|as|meu|minha|the|my|el|la|mi)(?:\s+|$)"#, "")
+        guard matches(fold(name), others) == nil, !name.isEmpty || f.hour != nil else { return nil }
+        // Its own capitals, not the one a title is given.
+        let own = s.range(of: name, options: .caseInsensitive).map { String(s[$0]) } ?? name
+        return Which(name: own, day: f.day, minutes: hour ? f.hour.map { $0 * 60 + f.minute } : nil, bare: hour && f.bare)
+    }
+
+    private static func destination(_ said: String, _ now: Date, _ c: Calendar) -> Move? {
+        let t = fold(said)
+        if matches(t, #"^(?:a |la )?(?:semana que vem|proxima semana|next week|semana que viene)$"#) != nil { return Move(shift: 7 * 1440) }
+        let plain = swap(said, #"^(?:a|o|la|el)\s+(?=[a-z])"#, "")
+        for s in [plain, "às " + plain] {
+            let (left, f) = cutting(s, now, c)
+            guard left.isEmpty, f.repeats == nil else { continue }
+            if let o = f.offset {
+                let at = now.addingTimeInterval(o)
+                return Move(day: c.startOfDay(for: at), minutes: c.component(.hour, from: at) * 60 + c.component(.minute, from: at))
+            }
+            if f.day != nil || f.hour != nil { return Move(day: f.day, minutes: f.hour.map { $0 * 60 + f.minute }, bare: f.bare) }
+        }
+        return nil
+    }
+
+    fileprivate static func change(_ text: String, _ now: Date, _ c: Calendar) -> Self? {
+        let t = fold(text)
+        guard t.count == text.count else { return nil }
+        let article = #"(?:(?:o|a|os|as|meu|minha|the|my|el|la|mi)\s+)?"#
+        func after(_ head: String) -> String { String(text.dropFirst(head.count)) }
+        if let m = matches(t, #"^(?:(desmarca|desmarcar|desmarque)|(cancela|cancelar|cancele|cancel)|(?:apaga|apagar|apague|exclui|excluir|remove|remover|delete|elimina|borra))\s+"#) {
+            guard let w = which(after(m[0]), now, c) else { return nil }
+            let named = matches(fold(after(m[0])), "^" + article + nouns + #"(?=\s|$)"#) != nil
+            // "Cancela a assinatura" isn't about the calendar; "cancela o futebol de sexta" is.
+            return named || !m[1].isEmpty || !m[2].isEmpty && (w.day != nil || w.minutes != nil) ? .cancelEvent(w) : nil
+        }
+        guard let m = matches(t, #"^(?:(adia|adiar|adie|remarca|remarcar|remarque|reagenda|reagendar|antecipa|antecipar|antecipe|reschedule|postpone|pospone|aplaza)|muda|mudar|mude|move|mover|passa|passar|transfere|transferir|cambia|mueve)\s+"#) else { return nil }
+        let rest = after(m[0]), r = fold(rest), strong = !m[1].isEmpty
+        let named = matches(r, "^" + article + nouns + #"(?=\s|$)"#) != nil
+        // "Em 30 minutos", "por uma hora": so much later, or sooner.
+        let length = "(?:(meia hora|half an hour|media hora)|(" + n + #")\s*(minutos?|mins?|minutes?|horas?|hours?|h|dias?|days?|semanas?|weeks?))"#
+        for (pattern, first) in [(#"^(.+?)\s+(?:em|por|for|by|en)\s+"# + length + "$", false), (#"^(?:(?:em|por|for|by|en)\s+)?"# + length + #"\s+(.+)$"#, true)] {
+            guard strong, let k = matches(r, pattern) else { continue }
+            let half = k[first ? 1 : 2], count = k[first ? 2 : 3], unit = k[first ? 3 : 4], name = k[first ? 4 : 1]
+            let minutes = !half.isEmpty ? 30 : (number(count) ?? 0) * (unit.hasPrefix("m") ? 1 : unit.hasPrefix("h") ? 60 : unit.hasPrefix("d") ? 1440 : 7 * 1440)
+            guard minutes > 0, let w = which(first ? String(rest.suffix(name.count)) : String(rest.prefix(name.count)), now, c) else { continue }
+            return .moveEvent(w, Move(shift: m[1].hasPrefix("antecip") ? -minutes : minutes))
+        }
+        if let k = matches(r, #"^(.+)\s+(?:para|pra|pro|to|until|till|hasta)\s+(.+)$"#), let to = destination(String(rest.suffix(k[2].count)), now, c) {
+            guard let w = which(String(rest.prefix(k[1].count)), now, c), named || strong else { return nil }
+            return .moveEvent(w, to)
+        }
+        guard strong, named, let w = which(rest, now, c) else { return nil }
+        return .moveEvent(w, nil)
+    }
+
+    /// Which of these events the name means. Whole words: "Ana" isn't "Mariana". "Compromisso" alone can be any of them.
+    static func choose(_ name: String, among titles: [String]) -> [Int] {
+        func words(_ s: String) -> Set<String> {
+            Set(fold(s).split { !$0.isLetter && !$0.isNumber }.map(String.init)).subtracting(["o", "a", "os", "as", "de", "da", "do", "com", "e", "the", "with", "of", "el", "la", "con", "my", "meu", "minha"])
+        }
+        let all = titles.map(words), q = words(name)
+        let whole = all.indices.filter { !q.isEmpty && q.isSubset(of: all[$0]) }
+        if !whole.isEmpty { return whole }
+        let own = q.subtracting(meetings.split(separator: "|").map(String.init))
+        return own.isEmpty ? Array(all.indices) : all.indices.filter { own.isSubset(of: all[$0]) }
     }
 }

@@ -67,7 +67,7 @@ cat > $APP/Contents/Info.plist <<EOF
   <key>NSDesktopFolderUsageDescription</key><string>So Nusy can find, bring and tidy files when you ask.</string>
   <key>NSDocumentsFolderUsageDescription</key><string>So Nusy can find, bring and tidy files when you ask.</string>
   <key>NSRemindersFullAccessUsageDescription</key><string>So Nusy can add and show reminders when you ask. NotchUser sends them nowhere.</string>
-  <key>NSCalendarsFullAccessUsageDescription</key><string>So Nusy can add and show events when you ask. NotchUser sends them nowhere.</string>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>So Nusy can add, change and show events when you ask. NotchUser sends them nowhere.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>To understand voice commands. Listening for Nusy and teaching its name use only on-device recognition.</string>
   <key>CFBundleURLTypes</key><array><dict>
     <key>CFBundleURLName</key><string>$BUNDLE_ID</string>
@@ -114,9 +114,9 @@ REMIND_TEXT=(
 )
 typeset -A CAL_TEXT
 CAL_TEXT=(
-  en "So Nusy can add and show events when you ask. NotchUser sends them nowhere."
-  pt "Para a Nusy criar e mostrar compromissos quando você pedir. O NotchUser não envia nada disso."
-  es "Para que Nusy cree y muestre eventos cuando lo pidas. NotchUser no envía nada de eso."
+  en "So Nusy can add, change and show events when you ask. NotchUser sends them nowhere."
+  pt "Para a Nusy criar, mudar e mostrar compromissos quando você pedir. O NotchUser não envia nada disso."
+  es "Para que Nusy cree, cambie y muestre eventos cuando lo pidas. NotchUser no envía nada de eso."
 )
 for LANG_CODE in en pt es; do
   mkdir -p $APP/Contents/Resources/$LANG_CODE.lproj

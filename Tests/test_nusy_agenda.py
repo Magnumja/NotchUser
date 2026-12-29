@@ -118,6 +118,53 @@ check(NusyAgendaIntent.pick("joão",among:titles) == [2],"part of the name")
 check(NusyAgendaIntent.pick("comprar",among:titles) == [0,1],"two candidates")
 check(NusyAgendaIntent.pick("a luz",among:titles) == [3],"article dropped")
 check(NusyAgendaIntent.pick("x",among:titles) == [],"too short")
+typealias W=NusyAgendaIntent.Which
+typealias M=NusyAgendaIntent.Move
+let thu=d("2026-11-26 00:00"),fri=d("2026-11-27 00:00")
+func cancels(_ s:String,_ w:W) { let got=p(s);check(got == .cancelEvent(w),"\(s) -> \(String(describing:got))") }
+func moves(_ s:String,_ w:W,_ m:M?) { let got=p(s);check(got == .moveEvent(w,m),"\(s) -> \(String(describing:got))") }
+cancels("cancela a reunião de amanhã",W(name:"reunião",day:thu))
+cancels("Cancela a reunião com a Ana",W(name:"reunião com a Ana"))
+cancels("cancela a reunião das 15h",W(name:"reunião",minutes:900))
+cancels("cancela a reunião com a Ana de sexta às 10h",W(name:"reunião com a Ana",day:fri,minutes:600))
+cancels("desmarca o dentista",W(name:"dentista"))
+cancels("desmarca o futebol de sexta",W(name:"futebol",day:fri))
+cancels("cancela a reunião de amanhã de manhã",W(name:"reunião",day:thu))
+cancels("apaga o evento Aniversário da agenda",W(name:"evento Aniversário"))
+cancels("cancel my meeting tomorrow",W(name:"meeting",day:thu))
+cancels("cancela la reunión de mañana",W(name:"reunión",day:thu))
+moves("adia a reunião para as 16h",W(name:"reunião"),M(minutes:960))
+moves("adia a reunião de amanhã para sexta às 10h",W(name:"reunião",day:thu),M(day:fri,minutes:600))
+moves("remarca o dentista pra sexta",W(name:"dentista"),M(day:fri))
+moves("adia a reunião em 30 minutos",W(name:"reunião"),M(shift:30))
+moves("adia em uma hora a reunião",W(name:"reunião"),M(shift:60))
+moves("antecipa a reunião em meia hora",W(name:"reunião"),M(shift:-30))
+moves("muda a aula das 14h para as 15h30",W(name:"aula",minutes:840),M(minutes:930))
+moves("adia a reunião para a semana que vem",W(name:"reunião"),M(shift:10080))
+moves("adia a reunião para as 4",W(name:"reunião"),M(minutes:240,bare:true))
+moves("move my meeting to friday at 10am",W(name:"meeting"),M(day:fri,minutes:600))
+moves("adia a reunião",W(name:"reunião"),nil)
+for s in ["cancela o timer","cancela","cancela a música","cancela a rotina estudo","cancela o lembrete comprar pão amanhã","apaga o arquivo reunião.pdf","apaga a pasta aula","apaga reunião.pdf","muda a música para rock","passa para a próxima","passa a reunião para o João","move o arquivo aula.pdf para downloads","muda o idioma para inglês","cancela a assinatura","reunião cancelada","por que cancelaram a reunião?","adia o alarme em 10 minutos"] {
+ let got=p(s);var hit=false;if case .cancelEvent? = got { hit=true };if case .moveEvent? = got { hit=true };check(!hit,"no change: \(s) -> \(String(describing:got))") }
+func goes(_ m:M,_ from:String,_ to:String) { let got=m.applied(to:d(from),now:now,calendar:c);check(got == d(to),"\(m) from \(from) -> \(String(describing:got))") }
+goes(M(minutes:960),"2026-11-26 15:00","2026-11-26 16:00")
+goes(M(day:fri),"2026-11-26 15:00","2026-11-27 15:00")
+goes(M(minutes:240,bare:true),"2026-11-26 15:00","2026-11-26 16:00")
+goes(M(minutes:540,bare:true),"2026-11-26 10:00","2026-11-26 09:00")
+goes(M(minutes:480,bare:true),"2026-11-26 19:00","2026-11-26 20:00")
+goes(M(shift:-30),"2026-11-26 15:00","2026-11-26 14:30")
+goes(M(shift:10080),"2026-11-26 15:00","2026-12-03 15:00")
+check(M(minutes:540).applied(to:d("2026-11-25 15:00"),now:now,calendar:c) == nil,"a moment already gone")
+check(W(name:"x",day:thu,minutes:900).fits(d("2026-11-26 15:00"),calendar:c) && !W(name:"x",day:thu).fits(d("2026-11-27 15:00"),calendar:c),"day and hour")
+check(W(name:"x",minutes:180,bare:true).fits(d("2026-11-26 15:00"),calendar:c),"às 3 is 15h too")
+let on=["Sync semanal","Reunião com a Ana","Reunião","Dentista","Aula de inglês","Reunião com a Mariana"]
+func choose(_ s:String)->[Int] { NusyAgendaIntent.choose(s,among:on) }
+check(choose("reunião") == [1,2,5],"every one called that \(choose("reunião"))")
+check(choose("reunião com a Ana") == [1],"Ana isn't Mariana \(choose("reunião com a Ana"))")
+check(choose("call com a Ana") == [1],"another word for a meeting \(choose("call com a Ana"))")
+check(choose("evento Dentista") == [3],"evento Dentista")
+check(choose("compromisso") == [0,1,2,3,4,5],"any of them")
+check(choose("reunião com o Pedro") == [],"nobody called Pedro \(choose("reunião com o Pedro"))")
 if bad > 0 { exit(1) }
 print("PASS: reminders, events and calendar questions")
 '''
