@@ -67,6 +67,25 @@ event("agenda reunião com a Bia amanhã às 15h30","Reunião com a Bia","2026-1
 event("põe reunião na agenda amanhã às 15h","Reunião","2026-11-26 15:00")
 event("coloca na minha agenda prova de LFA dia 10 às 19h","Prova de LFA","2026-12-10 19:00")
 event("marca um compromisso de aniversário dia 12","Aniversário","2026-12-12 00:00",time:false)
+func span(_ s:String,_ title:String,_ from:String,_ to:String) { let got=p(s);check(got == .event(title,.init(date:d(from),hasTime:true,ends:d(to))),"\(s) -> \(String(describing:got))") }
+span("marca reunião amanhã das 15h às 16h","Reunião","2026-11-26 15:00","2026-11-26 16:00")
+span("marca reunião amanhã das 15 às 16h30","Reunião","2026-11-26 15:00","2026-11-26 16:30")
+span("marca dentista sexta das 10h até 11h","Dentista","2026-11-27 10:00","2026-11-27 11:00")
+span("marca aula sexta das 9 às 11 da noite","Aula","2026-11-27 21:00","2026-11-27 23:00")
+span("marca aula sexta das 11h às 2 da tarde","Aula","2026-11-27 11:00","2026-11-27 14:00")
+span("marca plantão sexta das 22h às 6h","Plantão","2026-11-27 22:00","2026-11-28 06:00")
+span("marca almoço com a Ana amanhã ao meio-dia por 2 horas","Almoço com a Ana","2026-11-26 12:00","2026-11-26 14:00")
+span("marca call amanhã às 10h por 45 minutos","Call","2026-11-26 10:00","2026-11-26 10:45")
+span("schedule lunch tomorrow from 1 to 2pm","Lunch","2026-11-26 13:00","2026-11-26 14:00")
+span("marca reunião de 30 minutos amanhã às 10h","Reunião","2026-11-26 10:00","2026-11-26 10:30")
+for s in ["marca viagem de 10 a 15 de janeiro"] { none(s) }
+for s in ["marca remédio de 2 em 2 horas","marca água a cada 2 horas","me lembra de 2 em 2 horas de beber água","me lembra de beber água de duas em duas horas"] { check(p(s) == .tooOften,s) }
+event("marca revisão dos capítulos de 3 a 5 amanhã às 10h","Revisão dos capítulos de 3 a 5","2026-11-26 10:00")
+event("marca reunião hoje às 18h com o time","Reunião com o time","2026-11-25 18:00")
+event("marca reunião sexta com a Ana às 10h","Reunião com a Ana","2026-11-27 10:00")
+for s in ["qual a próxima reunião?","quando é minha próxima reunião"] { check(p(s) == .next,s) }
+check(p("o que tenho no dia 5?") == .agenda(from:d("2026-12-05 00:00"),to:d("2026-12-06 00:00")),"day of the month")
+for s in ["minha agenda da semana que vem","o que tenho na próxima semana"] { check(p(s) == .agenda(from:d("2026-11-30 00:00"),to:d("2026-12-07 00:00")),s) }
 check(p("o que tenho hoje") == .agenda(from:d("2026-11-25 00:00"),to:d("2026-11-26 00:00")),"today")
 check(p("o que eu tenho marcado pra amanhã?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:00")),"tomorrow")
 check(p("minha agenda") == .agenda(from:d("2026-11-25 00:00"),to:d("2026-11-26 00:00")),"agenda")

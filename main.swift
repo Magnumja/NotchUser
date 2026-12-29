@@ -815,6 +815,7 @@ enum Strings {
         "cmd.send": ["en": "Send", "pt": "Enviar", "es": "Enviar"],
         "cmd.placeholder": ["en": "Open an app, calculate… or type ?", "pt": "Peça um app, uma conta… ou digite ?", "es": "Abre una app, calcula… o escribe ?"],
         "cmd.close": ["en": "Quit %@", "pt": "Fechar %@", "es": "Cerrar %@"],
+        "cmd.date": ["en": "Today's date", "pt": "Que dia é hoje", "es": "La fecha de hoy"],
         "cmd.time": ["en": "The time", "pt": "Que horas são", "es": "La hora"],
         "cmd.song": ["en": "What's playing", "pt": "O que está tocando", "es": "Qué suena"],
         "cmd.battery": ["en": "Battery", "pt": "Bateria", "es": "Batería"],
@@ -2056,12 +2057,15 @@ final class FocoTimer: ObservableObject {
         return total > 0 ? total : nil
     }
 
-    /// "25 min", "1 h 30 min", "90 s"
+    /// What `parse` reads back exactly: "5400s".
+    static func compact(_ seconds: TimeInterval) -> String { "\(Int(seconds))s" }
+
+    /// "25 min", "1 h 30 min", "1 min 30 s"
     static func spoken(_ seconds: TimeInterval) -> String {
         let s = Int(seconds)
         if s < 60 { return "\(s) s" }
-        let h = s / 3600, m = s % 3600 / 60
-        return [h > 0 ? "\(h) h" : nil, m > 0 ? "\(m) min" : nil].compactMap { $0 }.joined(separator: " ")
+        let h = s / 3600, m = s % 3600 / 60, rest = h == 0 ? s % 60 : 0
+        return [h > 0 ? "\(h) h" : nil, m > 0 ? "\(m) min" : nil, rest > 0 ? "\(rest) s" : nil].compactMap { $0 }.joined(separator: " ")
     }
 
     /// "Other…" in the menu: a small question for the length.
@@ -5181,28 +5185,46 @@ enum QuickActions {
         let name = urls.count == 1 ? first.deletingPathExtension().lastPathComponent : L("archive")
         let out = output(base: name, in: first.deletingLastPathComponent(), ext: "zip")
         queue.async {
-            let p = Process()
-            if urls.count == 1 {
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
-                p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", first.path, out.path]
-            } else {
-                let parent = first.deletingLastPathComponent()
-                let sameFolder = urls.allSatisfy { $0.deletingLastPathComponent().path == parent.path }
-                p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
-                p.currentDirectoryURL = parent
-                // Same folder: keep the names (and folders) as they are; otherwise just the files.
-                p.arguments = sameFolder
-                    ? ["-q", "-r", out.path] + urls.map { "./" + $0.lastPathComponent }
-                    : ["-q", "-r", "-j", out.path] + urls.map(\.path)
-            }
-            do {
-                try p.run()
-                p.waitUntilExit()
-                finish(p.terminationStatus == 0 ? .file(out) : .failed(nil))
-            } catch {
-                finish(.failed(error.localizedDescription))
-            }
+            do { finish(try archive(urls, to: out) ? .file(out) : .failed(nil)) } catch { finish(.failed(error.localizedDescription)) }
         }
+    }
+
+    /// Files of one folder keep their names. From different folders, two may share a name: a temporary folder of links gives
+    /// each its own ("foto 2.jpg"), and folders go in whole. `zip` follows the links; the originals aren't touched.
+    static func archive(_ urls: [URL], to out: URL) throws -> Bool {
+        let fm = FileManager.default
+        let p = Process()
+        guard let first = urls.first else { return false }
+        var links: URL?
+        defer { if let links { try? fm.removeItem(at: links) } }
+        if urls.count == 1 {
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+            p.arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", first.path, out.path]
+        } else {
+            var folder = first.deletingLastPathComponent()
+            var names = urls.map(\.lastPathComponent)
+            if !urls.allSatisfy({ $0.deletingLastPathComponent().path == folder.path }) {
+                folder = fm.temporaryDirectory.appendingPathComponent("notchuser-zip-" + UUID().uuidString)
+                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                links = folder
+                var used = Set<String>()
+                names = []
+                for u in urls {
+                    let base = u.deletingPathExtension().lastPathComponent, ext = u.pathExtension.isEmpty ? "" : "." + u.pathExtension
+                    var name = u.lastPathComponent, n = 2
+                    // The Mac's disk doesn't tell "Foto" from "foto".
+                    while !used.insert(name.lowercased()).inserted { name = "\(base) \(n)\(ext)"; n += 1 }
+                    try fm.createSymbolicLink(at: folder.appendingPathComponent(name), withDestinationURL: u)
+                    names.append(name)
+                }
+            }
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+            p.currentDirectoryURL = folder
+            p.arguments = ["-q", "-r", out.path] + names.map { "./" + $0 }
+        }
+        try p.run()
+        p.waitUntilExit()
+        return p.terminationStatus == 0
     }
 
     private static func completion(_ shelf: Shelf) -> (Outcome) -> Void {
@@ -9932,7 +9954,7 @@ struct LauncherView: View {
     private var awakeButton: some View {
         let until = launcher.awakeUntil
         return TimelineView(.periodic(from: .now, by: 60)) { ctx in
-            let left = until.map { $0 == .distantFuture ? "∞" : FocoTimer.spoken(max(60, $0.timeIntervalSince(ctx.date))) }
+            let left = until.map { $0 == .distantFuture ? "∞" : FocoTimer.spoken(max(60, ($0.timeIntervalSince(ctx.date) / 60).rounded(.down) * 60)) }
             QuickChip(symbol: "cup.and.heat.waves.fill", title: left ?? L("chip.awake"), help: L(until == nil ? "keepAwake" : "keepAwakeStop"),
                       on: until != nil, tint: accent, flat: flat) {
                 until == nil ? launcher.keepAwake(for: nil) : launcher.stopAwake()
@@ -13085,6 +13107,17 @@ enum CommandReader {
             }
         }
         let launcher = Launcher.shared
+        // The timer and the volume in a whole sentence: said again in the short form read below.
+        let short: String?
+        switch NusyDeviceIntent.parse(t) {
+        case .start(let length): short = duration(length).flatMap { $0 <= 24 * 3600 ? "timer " + FocoTimer.compact($0) : nil }
+        case .cancel: short = "timer off"
+        case .left: short = "quanto falta"
+        case .volume(let n): short = "volume \(n)"
+        case nil: short = nil
+        }
+        // Already short: read below, not again here.
+        if let short, short != t { return understand(short) }
 
         // Questions: answered right away.
         let questions: [(words: [String], title: String, icon: String, answer: () -> NotchState.Toast)] = [
@@ -13092,6 +13125,11 @@ enum CommandReader {
                 let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
                 let d = DateFormatter(); d.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
                 return .init(icon: "clock", title: f.string(from: Date()), detail: d.string(from: Date()), ok: true)
+            }),
+            (["que dia e hoje", "que dia e", "qual a data de hoje", "qual e a data de hoje", "data de hoje", "what day is it", "what day is today", "what's the date", "whats the date",
+              "que dia es hoy", "que fecha es hoy"], "cmd.date", "calendar", {
+                let d = DateFormatter(); d.setLocalizedDateFormatFromTemplate("EEEEdMMMMyyyy")
+                return .init(icon: "calendar", title: d.string(from: Date()), detail: nil, ok: true)
             }),
             (["que musica e essa", "qual musica", "que musica e", "o que esta tocando", "que musica ta tocando", "qual e a musica",
               "what's playing", "whats playing", "what song is this", "que cancion es", "que suena"], "cmd.song", "music.note", {
@@ -13136,7 +13174,7 @@ enum CommandReader {
             }
         }
         // Keep awake
-        if let rest = split(t, ["manter acordado", "mantem acordado", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
+        if let rest = split(t, ["manter acordado", "mantem acordado", "mantem o mac acordado", "manter o mac acordado", "keep the mac awake", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
             let cleaned = rest.replacingOccurrences(of: "por ", with: "").replacingOccurrences(of: "for ", with: "")
             let secs = cleaned.isEmpty ? nil : duration(cleaned)
             return NotchCommand(title: L("cmd.awake", secs.map(FocoTimer.spoken) ?? L("untilOff")), icon: "cup.and.heat.waves.fill") {

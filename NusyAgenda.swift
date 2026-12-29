@@ -167,7 +167,7 @@ enum NusyAgenda {
         e.title = title; e.calendar = calendar
         e.startDate = when.date
         e.isAllDay = !when.hasTime
-        e.endDate = when.hasTime ? when.date.addingTimeInterval(3600) : when.date
+        e.endDate = when.hasTime ? when.ends ?? when.date.addingTimeInterval(3600) : when.date
         if when.hasTime { e.addAlarm(EKAlarm(relativeOffset: -900)) }
         if let rule = rule(when.repeats) { e.addRecurrenceRule(rule) }
         try store.save(e, span: .thisEvent, commit: true)
@@ -281,15 +281,17 @@ enum NusyAgenda {
     // MARK: Reading
 
     private static func due(_ r: EKReminder) -> Date? { r.dueDateComponents.flatMap { Calendar.current.date(from: $0) } }
+    /// An invitation you said no to isn't on your agenda: no countdown to it, no call to join.
+    private static func declined(_ e: EKEvent) -> Bool { e.attendees?.contains { $0.isCurrentUser && $0.participantStatus == .declined } ?? false }
     private static func events(_ from: Date, _ to: Date) -> [EKEvent] {
         store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
-            .filter { $0.status != .canceled }.sorted { ($0.isAllDay ? 0 : 1, $0.startDate) < ($1.isAllDay ? 0 : 1, $1.startDate) }
+            .filter { $0.status != .canceled && !declined($0) }.sorted { ($0.isAllDay ? 0 : 1, $0.startDate) < ($1.isAllDay ? 0 : 1, $1.startDate) }
     }
     private static func day(_ from: Date, _ to: Date) -> NotchState.Toast {
         let many = to.timeIntervalSince(from) > 26 * 3600
         // The list of a week goes by its days; a day's, all-day first.
         let all = many ? events(from, to).sorted { $0.startDate < $1.startDate } : events(from, to)
-        let when = many ? L("agendaWeek") : spoken(.init(date: from, hasTime: false))
+        let when = many ? (from.timeIntervalSinceNow < 60 ? L("agendaWeek") : spoken(.init(date: from, hasTime: false)) + " – " + spoken(.init(date: to.addingTimeInterval(-43200), hasTime: false))) : spoken(.init(date: from, hasTime: false))
         guard !all.isEmpty else { return .init(icon: "calendar", title: L("agendaFree", when), detail: nil, ok: true) }
         let time = DateFormatter(); time.locale = locale; time.timeStyle = .short; time.dateStyle = .none
         let lines = all.prefix(6).map { e -> String in
@@ -307,7 +309,7 @@ enum NusyAgenda {
         time.locale = locale; time.timeStyle = .short; time.dateStyle = .none
         dayF.locale = locale; dayF.setLocalizedDateFormatFromTemplate(c.isDate(w.date, equalTo: Date(), toGranularity: .year) ? "EEEdMMM" : "dMMMyyyy")
         let day = c.isDateInToday(w.date) ? L("agendaToday") : c.isDateInTomorrow(w.date) ? L("agendaTomorrow") : dayF.string(from: w.date)
-        let base = w.hasTime ? day + ", " + time.string(from: w.date) : day
+        let base = w.hasTime ? day + ", " + time.string(from: w.date) + (w.ends.map { "–" + time.string(from: $0) } ?? "") : day
         switch w.repeats {
         case nil: return base
         case .days(1): return base + " · " + L("agendaEveryDay")
