@@ -35,5 +35,5 @@ print("PASS: social answers, explicit city preference, no-city prompt and foreca
 with tempfile.TemporaryDirectory(prefix='nusy-everyday-actions-') as tmp:
     p = Path(tmp) / 'main.swift'; p.write_text(code)
     exe = Path(tmp) / 'tests'
-    subprocess.run(['swiftc','-swift-version','5',*[str(root / f) for f in ['NusyEverydayIntent.swift','NusyEverydayActions.swift','NusyWeather.swift','NusyCalculator.swift','NusyExpression.swift']],str(p),'-o',str(exe)],check=True)
+    subprocess.run(['swiftc','-swift-version','5',*[str(root / f) for f in ['NusyEverydayIntent.swift','NusyEverydayActions.swift','NusyWeather.swift','NusyCalculator.swift', 'NusyUtilities.swift','NusyExpression.swift']],str(p),'-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)

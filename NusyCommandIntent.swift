@@ -58,6 +58,8 @@ enum NusyCommandIntent: Equatable {
         if let math = capture(text, #"^(?:calcula|calcular|calcule|quanto [eé] que [eé]|quanto [eé]|fa[çc]a uma conta(?: de)?|faz uma conta(?: de)?|calcule a conta(?: de)?)\s+(.+)$"#), !folded.hasPrefix("quanto") || NusyAIPlan.isArithmetic(math) { return .calculate(math) }
         if folded.range(of: #"^[0-9\s.,()+*/%×÷−xX^√²³-]+$"#, options: .regularExpression) != nil,
            folded.contains(where: \.isNumber), folded.contains(where: { "+-*/%×÷−xX^√²³".contains($0) }) { return .calculate(text) }
+        // "200 menos 15%", "12 vezes 8": the whole of it, nothing else around.
+        if folded.range(of: #"^-?[0-9.,]+\s*%?(?:\s+(?:mais|menos|vezes|x|dividido por|multiplicado por|plus|minus|times|divided by)\s+-?[0-9.,]+\s*%?)+$"#, options: .regularExpression) != nil { return .calculate(text) }
         // "Raiz quadrada de 144", "2 elevado a 10", "9 ao quadrado": arithmetic said in words.
         if folded.range(of: #"^(?:a )?(?:raiz quadrada|raiz|square root|raiz cuadrada)(?: de| of)? [0-9(]|^[0-9.,]+ (?:elevad[oa] a|elevad[oa] ao|ao quadrado$|ao cubo$|squared$|cubed$|to the power of)"#, options: .regularExpression) != nil { return .calculate(text) }
         if let m = music(text) { return .music(m) }

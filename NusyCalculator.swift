@@ -39,7 +39,7 @@ enum NusyCalculator {
         }
         text = text.replacingOccurrences(of: #"(?<=\d)\s*x\s*(?=[\d(])"#, with: " * ", options: .regularExpression)
         let phrases = [("por cento", "%"), ("multiplicado por", "*"), ("multiplicada por", "*"),
-                       ("dividido por", "/"), ("dividida por", "/"), ("dividido", "/"),
+                       ("dividido por", "/"), ("dividida por", "/"), ("dividido", "/"), ("divided by", "/"), ("times", "*"), ("plus", "+"), ("minus", "-"),
                        ("vezes", "*"), ("por", "*"), ("mais", "+"), ("menos", "-"), ("sobre", "/"), ("x", "*")]
         for (word, symbol) in phrases {
             text = text.replacingOccurrences(of: "\\b" + word + "\\b", with: " " + symbol + " ", options: .regularExpression)
@@ -75,8 +75,7 @@ enum NusyCalculator {
             else if char.isASCII && (char.isNumber || char == "." || char == ",") {
                 let start = i
                 while i < chars.count && chars[i].isASCII && (chars[i].isNumber || chars[i] == "." || chars[i] == ",") { i += 1 }
-                let number = String(chars[start..<i]).replacingOccurrences(of: ",", with: ".")
-                guard let value = Double(number), value.isFinite else { throw Failure.invalid }
+                guard let value = NusyNumber.read(String(chars[start..<i])) else { throw Failure.invalid }
                 tokens.append(.number(value))
             } else { throw Failure.invalid }
             guard tokens.count <= 128 else { throw Failure.tooComplex }
@@ -93,12 +92,20 @@ enum NusyCalculator {
             index += 1; return true
         }
         mutating func sum(depth: Int) throws -> Double {
+            // "200 menos 15%" takes 15% of the 200, as any calculator does; "10% + 5%" are just added.
+            let share = percentAlone() != nil
             var value = try product(depth: depth)
             while true {
-                if take("+") { value += try product(depth: depth) }
-                else if take("-") { value -= try product(depth: depth) }
+                if take("+") { if !share, let p = percentAlone() { value *= 1 + p; index += 2 } else { value += try product(depth: depth) } }
+                else if take("-") { if !share, let p = percentAlone() { value *= 1 - p; index += 2 } else { value -= try product(depth: depth) } }
                 else { return value }
             }
+        }
+        /// "15%" next, by itself: not "10% de 50".
+        func percentAlone() -> Double? {
+            guard index + 1 < tokens.count, case .number(let n) = tokens[index], case .symbol("%") = tokens[index + 1] else { return nil }
+            if index + 2 < tokens.count, case .symbol(let next) = tokens[index + 2], "*/^%(√".contains(next) { return nil }
+            return n / 100
         }
         mutating func product(depth: Int) throws -> Double {
             var value = try atom(depth: depth)

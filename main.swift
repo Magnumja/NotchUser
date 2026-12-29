@@ -1480,6 +1480,7 @@ final class NowPlaying: ObservableObject {
                 guard let self, let now = self.sources[id], now.title + "|" + now.artist == track,
                       now.artwork === s.artwork, now.artwork != nil else { return }
                 self.sources[id]?.artwork = nil
+                self.sources[id]?.accent = .white   // the color was the old cover's
             }
             return
         }
@@ -5390,6 +5391,8 @@ final class Lyrics: ObservableObject {
     var onChange: (() -> Void)?
     private weak var np: NowPlaying?
     private var key = ""
+    /// The song's length when its lyrics were asked for; 0 when the player hadn't said it yet.
+    private var length: Double = 0
     private var watch: AnyCancellable?
     private var timer: Timer?
     private var fetching: Task<Void, Never>?
@@ -5419,13 +5422,19 @@ final class Lyrics: ObservableObject {
             return
         }
         let k = np.title + "\n" + np.artist
-        if k != key {
+        if Self.needsLoad(k, had: key, duration: np.duration, used: length) {
             key = k
+            length = np.duration
             lines = []
             set(nil, at: nil)
             load(title: np.title, artist: np.artist, duration: np.duration, key: k)
         }
         schedule()
+    }
+
+    /// Another song, or the same one once its length is known: before that, any version of it could be picked.
+    static func needsLoad(_ key: String, had: String, duration: Double, used: Double) -> Bool {
+        key != had || (used <= 0 && duration > 0)
     }
 
     /// Shows the line for the current position and sets a timer for the next one.
@@ -5489,8 +5498,8 @@ final class Lyrics: ObservableObject {
 
     private func store(_ found: Found?, for k: String) {
         let f = found ?? Found(synced: true, lines: [])
-        memory[k] = f
-        if found != nil { Self.writeCache(k, f) }
+        // Kept only when picked by the song's length.
+        if key == k, length > 0 { memory[k] = f; if found != nil { Self.writeCache(k, f) } }
         guard key == k else { return }
         use(f, duration: np?.duration ?? 0)
         schedule()
@@ -5537,7 +5546,7 @@ final class Lyrics: ObservableObject {
         }
         let searched = await request("search", items)
         guard let results = searched.json as? [[String: Any]] else { return (nil, searched.failed) }
-        func distance(_ r: [String: Any]) -> Double { abs(((r["duration"] as? Double) ?? 0) - duration) }
+        func distance(_ r: [String: Any]) -> Double { duration <= 0 ? 0 : abs(((r["duration"] as? Double) ?? 0) - duration) }
         let close = results.filter { duration <= 0 || distance($0) <= 5 }.sorted { distance($0) < distance($1) }
         // Timed lyrics from any close match win over plain ones.
         let synced = close.lazy.compactMap { r -> Found? in
@@ -13052,7 +13061,7 @@ enum CommandReader {
                 launcher.open(LaunchItem(kind: .shortcut, target: sc, title: sc)); return nil
             }
         }
-        if name.contains("."), !name.contains(" "), let url = Launcher.siteURL(name) {
+        if name.contains("."), !name.contains(" "), let url = Launcher.siteURL(raw.trimmingCharacters(in: .whitespaces)) {
             return NotchCommand(title: L("cmd.open", url.host ?? name), icon: "globe") { NSWorkspace.shared.open(url); return nil }
         }
         return nil
@@ -13192,8 +13201,9 @@ enum CommandReader {
         }
         // Keep awake
         if let rest = split(t, ["manter acordado", "mantem acordado", "mantem o mac acordado", "manter o mac acordado", "keep the mac awake", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
-            let cleaned = rest.replacingOccurrences(of: "por ", with: "").replacingOccurrences(of: "for ", with: "")
-            let secs = cleaned.isEmpty ? nil : duration(cleaned)
+            let secs = rest.isEmpty ? nil : NusyDeviceIntent.awake(rest, length: duration)
+            // A length that wasn't understood must not become "until I turn it off".
+            guard rest.isEmpty || secs != nil else { return nil }
             return NotchCommand(title: L("cmd.awake", secs.map(FocoTimer.spoken) ?? L("untilOff")), icon: "cup.and.heat.waves.fill") {
                 launcher.keepAwake(for: secs); return nil
             }
@@ -13219,7 +13229,7 @@ enum CommandReader {
         for m in music + modes where m.words.contains(t) {
             return NotchCommand(title: L(m.title), icon: m.icon) { if let np { m.act(np) }; return nil }
         }
-        if let rest = split(t, ["volume", "vol", "volumen"]), let n = Int(rest.filter(\.isNumber)), (0...100).contains(n) {
+        if let rest = split(t, ["volume", "vol", "volumen"]), rest.range(of: #"^\d{1,3}\s*%?$"#, options: .regularExpression) != nil, let n = Int(rest.filter(\.isNumber)), (0...100).contains(n) {
             return NotchCommand(title: L("cmd.volume", n), icon: SystemVolume.icon(Float(n) / 100)) {
                 _ = SystemVolume.set(Float(n) / 100); return nil
             }
@@ -13280,7 +13290,8 @@ enum CommandReader {
                 FocoTimer.current?.startOwn(seconds: secs); return nil
             }
         }
-        return target(t)
+        // As it was typed: capitals matter in a link.
+        return target(input)
     }
 }
 

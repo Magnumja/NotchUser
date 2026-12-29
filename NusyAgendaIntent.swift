@@ -75,6 +75,14 @@ enum NusyAgendaIntent: Equatable {
             let (_, when) = split(String(text.dropFirst(head.count)), now, calendar, morning: true)
             if let when, when.hasTime { return .remind(t.hasPrefix("wake") ? "Wake up" : t.hasPrefix("desp") ? "Despertar" : "Acordar", when) }
         }
+        // "Alarme 7:30" is a time of the day, not a length: "alarme 10 min" is the timer's.
+        if let m = matches(t, #"^(?:(?:coloca|coloque|poe|bota|cria|crie|marca|set|create|pon)\s+)?(?:(?:um|o|an?|the|una?)\s+)?(alarme|alarm|alarma|despertador)\s+(?:(?:para|pra|for|at)\s+)?(?=(?:as |a las |at )?\d)"#) {
+            let rest = String(text.dropFirst(m[0].count)), f = fold(rest)
+            for s in [rest, "às " + rest] where matches(f, #"^\d{1,3}(?:\s*(?:min|m\b|s\b|seg|sec|hora|hour)|$)"#) == nil {
+                let (left, when) = split(s, now, calendar, morning: true)
+                if left.isEmpty, let when, when.hasTime { return .remind(m[1] == "alarm" ? "Alarm" : m[1] == "alarma" ? "Alarma" : "Alarme", when) }
+            }
+        }
         for (pattern, needsTime) in [(remind, false), (warn, true)] {
             guard let head = matches(t, pattern)?.first else { continue }
             let body = fold(String(text.dropFirst(head.count)))

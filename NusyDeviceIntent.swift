@@ -34,6 +34,15 @@ enum NusyDeviceIntent: Equatable {
         return nil
     }
 
+    /// How long to keep the Mac awake: "por uma hora", "até as 18h". Nil when it isn't said in a way that's understood.
+    static func awake(_ folded: String, now: Date = Date(), calendar c: Calendar = .current, length: (String) -> TimeInterval?) -> TimeInterval? {
+        let t = folded.trimmingCharacters(in: CharacterSet(charactersIn: " .!?,"))
+        if let m = match(t, #"^(?:ate|until|till|hasta) (?:as |a las |la )?(\d{1,2})(?:\s*(?:h|:|horas?)\s*(\d{2})?)?$"#), let h = Int(m[1]), h < 24, let mi = Int(m[2].isEmpty ? "0" : m[2]), mi < 60 {
+            return c.nextDate(after: now, matching: DateComponents(hour: h, minute: mi), matchingPolicy: .nextTime)?.timeIntervalSince(now)
+        }
+        return amount(t.replacingOccurrences(of: #"^(?:por|for|durante) "#, with: "", options: .regularExpression)).flatMap(length)
+    }
+
     /// "cinco minutos" → "5 minutos", "uma hora e meia" → "1 hora e 30 min". Nil when it isn't a length of time.
     private static func amount(_ s: String) -> String? {
         var t = s.replacingOccurrences(of: #"^(?:meia hora|half an hour|media hora)$"#, with: "30 min", options: .regularExpression)

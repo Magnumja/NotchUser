@@ -81,6 +81,11 @@ span("marca reunião de 30 minutos amanhã às 10h","Reunião","2026-11-26 10:00
 for s in ["marca viagem de 10 a 15 de janeiro"] { none(s) }
 for s in ["marca remédio de 2 em 2 horas","marca água a cada 2 horas","me lembra de 2 em 2 horas de beber água","me lembra de beber água de duas em duas horas"] { check(p(s) == .tooOften,s) }
 event("marca revisão dos capítulos de 3 a 5 amanhã às 10h","Revisão dos capítulos de 3 a 5","2026-11-26 10:00")
+remind("alarme 7:30","Alarme","2026-11-26 07:30")
+remind("alarme 15h","Alarme","2026-11-25 15:00")
+remind("coloca um alarme para as 7","Alarme","2026-11-26 07:00")
+remind("set an alarm for 7am","Alarm","2026-11-26 07:00")
+for s in ["alarme 10 min","alarme","alarme de 1 hora","alarme de incêndio"] { none(s) }
 event("marca reunião hoje às 18h com o time","Reunião com o time","2026-11-25 18:00")
 event("marca reunião sexta com a Ana às 10h","Reunião com a Ana","2026-11-27 10:00")
 for s in ["qual a próxima reunião?","quando é minha próxima reunião"] { check(p(s) == .next,s) }

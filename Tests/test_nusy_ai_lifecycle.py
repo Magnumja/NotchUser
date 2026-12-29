@@ -149,5 +149,5 @@ print("PASS: real tool routing, grounded city, preview, context, disable, replac
 '''
 with tempfile.TemporaryDirectory(prefix='nusy-ai-lifecycle-') as tmp:
  p=Path(tmp)/'main.swift';p.write_text(code);exe=Path(tmp)/'tests'
- subprocess.run(['swiftc','-swift-version','5',str(root/'NusyAIPlan.swift'),str(root/'NusyEverydayIntent.swift'),str(root/'NusyCalculator.swift'),str(root/'NusyAI.swift'),str(root/'NusyOllamaAI.swift'),str(p),'-o',str(exe)],check=True)
+ subprocess.run(['swiftc','-swift-version','5',str(root/'NusyAIPlan.swift'),str(root/'NusyEverydayIntent.swift'),str(root/'NusyCalculator.swift'),str(root/'NusyUtilities.swift'),str(root/'NusyAI.swift'),str(root/'NusyOllamaAI.swift'),str(p),'-o',str(exe)],check=True)
  subprocess.run([str(exe)],check=True)
