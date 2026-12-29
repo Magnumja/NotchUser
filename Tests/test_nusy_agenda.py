@@ -85,6 +85,8 @@ check(f("e amanhã?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:
 check(f("e na sexta?") == .agenda(from:d("2026-11-27 00:00"),to:d("2026-11-28 00:00")),"follow friday")
 check(f("and tomorrow?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:00")),"follow english")
 for s in ["e amanhã vai chover?","e abre o spotify","amanhã","e em Curitiba?"] { check(f(s) == nil,"not a follow-up: "+s) }
+for s in ["entra na reunião","Entrar na minha próxima call","join my next meeting","join the call","entra a la reunión"] { check(p(s) == .join,"join: "+s) }
+for s in ["entra no spotify","marca reunião amanhã às 10","reunião","qual a próxima reunião?"] { check(p(s) != .join,"not join: "+s) }
 check(p("marca comprar pão como feito") == .complete("comprar pão"),"complete pt")
 check(p("Marque o lembrete de Ligar pro João como concluído") == .complete("Ligar pro João"),"complete pt with lembrete de")
 check(p("conclui o lembrete pagar a luz") == .complete("pagar a luz"),"conclui o lembrete")

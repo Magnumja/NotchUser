@@ -44,6 +44,8 @@ check(D.suggestions(for: .init(media: .uncontrollable), language: "pt").first?.c
 check(D.suggestions(for: .init(), language: "pt").map(\.command) == ["mathCommand", "cmd.timer", "cmd.time"], "fresh install: local tasks")
 check(D.suggestions(for: .init(), language: "fr").first?.phrase == "12 x 8", "unknown language falls back to English")
 
+check(D.suggestions(for: .init(media: .playing, meeting: true), language: "pt").map(\.command) == ["cmd.joinCall", "cmd.pause", "cmd.next"], "a call comes first")
+
 // Keyboard: arrows move, Enter picks once and is used up, Escape closes only the list.
 var m = NusyDiscoveryMenu()
 check(m.press(.enter) == .ignored && m.press(.escape) == .ignored, "closed list takes no keys")
@@ -116,6 +118,10 @@ enum DiscoveryTest {
       }
     }
     check(seen == 72, "all checked")
+    for lang in ["pt", "en", "es"] {
+      let idea = NusyDiscovery.suggestions(for: .init(meeting: true), language: lang)[0]
+      check(CommandReader.understand(idea.phrase)?.title == L("cmd.joinCall"), "[\(lang)] \(idea.phrase) joins the call")
+    }
     // “?” alone is nothing the reader would run; a question ending in “?” still is one.
     check(CommandReader.understand("?") == nil, "“?” alone is not a command")
     check(CommandReader.understand("que horas são?")?.title == L("cmd.time"), "question with ? still understood")

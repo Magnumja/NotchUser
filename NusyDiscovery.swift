@@ -10,6 +10,8 @@ enum NusyDiscovery {
     struct Context: Equatable {
         var media: Media = .none
         var timerRunning = false
+        /// A call is on, or about to start.
+        var meeting = false
     }
 
     struct Suggestion: Equatable {
@@ -26,9 +28,10 @@ enum NusyDiscovery {
         return t == "?" || t == "？" || t == "¿?"
     }
 
-    private enum Kind { case pause, play, next, song, timer, timeLeft, calculate, time }
+    private enum Kind { case join, pause, play, next, song, timer, timeLeft, calculate, time }
 
     private static let phrases: [Kind: (command: String, symbol: String, text: [String: String])] = [
+        .join: ("cmd.joinCall", "video.fill", ["pt": "entra na reunião", "en": "join the call", "es": "entra a la reunión"]),
         .pause: ("cmd.pause", "pause.fill", ["pt": "pausa a música", "en": "pause the music", "es": "pausa"]),
         .play: ("cmd.play", "play.fill", ["pt": "continuar", "en": "resume", "es": "reproducir"]),
         .next: ("cmd.next", "forward.fill", ["pt": "próxima música", "en": "next song", "es": "siguiente"]),
@@ -50,7 +53,7 @@ enum NusyDiscovery {
         case .uncontrollable: kinds = [.song, timer, .calculate]
         case .none: kinds = [.calculate, timer, .time]
         }
-        return kinds.prefix(3).compactMap { kind in
+        return ((context.meeting ? [.join] : []) + kinds).prefix(3).compactMap { kind in
             guard let p = phrases[kind] else { return nil }
             return Suggestion(phrase: p.text[language] ?? p.text["en"] ?? "", command: p.command, symbol: p.symbol)
         }

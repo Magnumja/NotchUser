@@ -60,6 +60,13 @@ enum NusyAgenda {
                 guard let e else { return (.init(icon: "calendar", title: L("agendaNoNext"), detail: nil, ok: true), false) }
                 return (.init(icon: "calendar", title: e.title ?? "", detail: spoken(.init(date: e.startDate, hasTime: true)), ok: true), false)
             }
+        case .join:
+            return later(L("cmd.joinCall"), icon: "video", needs: .event) {
+                guard let c = call(at: Date()), let url = c.link, UpcomingEvent.open(url) else {
+                    return (.init(icon: "video", title: L("agendaNoCall"), detail: nil, ok: false), false)
+                }
+                return (.init(icon: "video.fill", title: L("joiningCall"), detail: c.title, ok: true), false)
+            }
         case .complete(let name):
             return NotchCommand(title: L("agendaReminders"), icon: "checkmark.circle", answers: true, completionIsDeferred: true) {
                 begin("checkmark.circle", .reminder) { done in
@@ -225,14 +232,23 @@ enum NusyAgenda {
     static func watchNextEvent(_ show: @escaping (NotchState.Toast) -> Void) {
         watch?.invalidate()
         let t = Timer(timeInterval: 60, repeats: true) { _ in
-            guard Settings.shared.nextEventEnabled, allowed(.event) else { UpcomingEvent.shared.set(nil); return }
-            let now = Date()
-            UpcomingEvent.shared.set(soonest(at: now))
-            if let e = nextEvent(at: now) { show(e) }
+            if refreshUpcoming(), let e = nextEvent(at: Date()) { show(e) }
         }
         t.tolerance = 15
         RunLoop.main.add(t, forMode: .common)
         watch = t
+        // Already right at launch, and as soon as an event is moved or cancelled, not a minute later.
+        refreshUpcoming()
+        if changes == nil {
+            changes = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in refreshUpcoming() }
+        }
+    }
+    private static var changes: NSObjectProtocol?
+    @discardableResult private static func refreshUpcoming() -> Bool {
+        guard Settings.shared.nextEventEnabled, allowed(.event) else { UpcomingEvent.shared.set(nil, call: nil); return false }
+        let now = Date()
+        UpcomingEvent.shared.set(soonest(at: now), call: call(at: now))
+        return true
     }
     static func nextEvent(at now: Date) -> NotchState.Toast? {
         announced = announced.filter { $0.value > now.addingTimeInterval(-3600) }
@@ -247,8 +263,16 @@ enum NusyAgenda {
     /// The timed event starting in the next ten minutes, for the countdown in the closed notch.
     static func soonest(at now: Date) -> UpcomingEvent.Soon? {
         guard let e = events(now, now.addingTimeInterval(10.5 * 60)).first(where: { !$0.isAllDay && $0.startDate > now }) else { return nil }
-        return .init(id: key(e), title: e.title ?? L("agendaRead"), start: e.startDate,
-                     color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e))
+        return soon(e)
+    }
+    /// The call that is on now or starts within a quarter of an hour: joining late is still joining.
+    static func call(at now: Date) -> UpcomingEvent.Soon? {
+        let calls = events(now, now.addingTimeInterval(15 * 60)).filter { !$0.isAllDay && link($0) != nil }
+        return MeetingLink.pick(calls.map { ($0.startDate, $0.endDate) }, now: now).map { soon(calls[$0]) }
+    }
+    private static func soon(_ e: EKEvent) -> UpcomingEvent.Soon {
+        .init(id: key(e), title: e.title ?? L("agendaRead"), start: e.startDate, end: e.endDate,
+              color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e))
     }
     private static func link(_ e: EKEvent) -> URL? { MeetingLink.find(in: [e.url?.absoluteString, e.location, e.notes]) }
     /// A repeating event has one identifier for all its days: the start tells them apart.
@@ -304,15 +328,26 @@ final class UpcomingEvent: ObservableObject {
         let id: String
         let title: String
         let start: Date
+        let end: Date
         let color: Color?
         let link: URL?
     }
     @Published private(set) var soon: Soon?
-    func set(_ s: Soon?) { if soon != s { soon = s } }
-    /// Still ahead: a countdown that reached its start goes away on its own, without waiting for the next check.
-    func current(at now: Date) -> Soon? { soon.flatMap { $0.start > now ? $0 : nil } }
-    func join() {
-        guard let url = soon?.link else { return }
-        NSWorkspace.shared.open(url)
+    /// The call that can be joined, also after it began.
+    private(set) var call: Soon?
+    func set(_ s: Soon?, call: Soon?) {
+        self.call = call
+        guard soon != s else { return }
+        soon = s
+        // At its start the countdown goes, without waiting for the next check.
+        if let s {
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, s.start.timeIntervalSinceNow)) { [weak self] in
+                if self?.soon == s { self?.soon = nil }
+            }
+        }
     }
+    func current(at now: Date) -> Soon? { soon.flatMap { $0.start > now ? $0 : nil } }
+    func callNow(at now: Date) -> Soon? { call.flatMap { $0.end > now ? $0 : nil } }
+    func join() { if let url = call?.link { Self.open(url) } }
+    @discardableResult static func open(_ url: URL) -> Bool { MeetingLink.trusted(url) && NSWorkspace.shared.open(url) }
 }

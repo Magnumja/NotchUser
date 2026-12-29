@@ -1016,6 +1016,9 @@ enum Strings {
         "agendaCompleted": ["en": "Done ✓", "pt": "Feito ✓", "es": "Hecho ✓"],
         "agendaNoSuchReminder": ["en": "No open reminder called “%@”.", "pt": "Não achei um lembrete aberto chamado “%@”.", "es": "No encontré un recordatorio abierto llamado “%@”."],
         "agendaWhichReminder": ["en": "Which one? Say its full name.", "pt": "Qual deles? Diga o nome completo.", "es": "¿Cuál? Di su nombre completo."],
+        "cmd.joinCall": ["en": "Join the call", "pt": "Entrar na reunião", "es": "Entrar a la reunión"],
+        "joiningCall": ["en": "Opening the call", "pt": "Abrindo a reunião", "es": "Abriendo la reunión"],
+        "agendaNoCall": ["en": "No call on now or in the next 15 minutes.", "pt": "Nenhuma reunião com link agora nem nos próximos 15 minutos.", "es": "Ninguna reunión con enlace ahora ni en los próximos 15 minutos."],
         "joinCall": ["en": "Join", "pt": "Entrar", "es": "Unirse"],
         "eventMinutes": ["en": "%d min", "pt": "%d min", "es": "%d min"],
         "joinNextCall": ["en": "Join %@", "pt": "Entrar em %@", "es": "Unirse a %@"],
@@ -9628,8 +9631,8 @@ enum NotchMenu {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { CommandBar.shared.show() }
             })
         }
-        if let soon = UpcomingEvent.shared.current(at: Date()), soon.link != nil {
-            m.addItem(item(L("joinNextCall", String(soon.title.prefix(40))), "video") { UpcomingEvent.shared.join() })
+        if let call = UpcomingEvent.shared.callNow(at: Date()) {
+            m.addItem(item(L("joinNextCall", String(call.title.prefix(40))), "video") { UpcomingEvent.shared.join() })
         }
         if let foco = FocoTimer.current {
             if foco.own != nil {
@@ -10672,7 +10675,7 @@ struct NotchView: View {
         guard settings.nusyInNotch else { return .none }
         let activity = activities.items.first
         let leftBusy = !np.hasMedia && (foco.session != nil || activity != nil || !shelf.isEmpty || micShown)
-        let rightBusy = foco.session != nil || activity?.state == .waiting || (np.hasMedia && activity?.state == .running)
+        let rightBusy = foco.session != nil || upcoming.soon != nil || activity?.state == .waiting || (np.hasMedia && activity?.state == .running)
             || (!np.hasMedia && (activity != nil || !shelf.isEmpty))
         switch settings.nusySide {
         case .left: return leftBusy ? .none : .left
@@ -11492,7 +11495,7 @@ struct NotchDrop: DropDelegate {
             }
             if let link = t.link {
                 Button {
-                    NSWorkspace.shared.open(link)
+                    UpcomingEvent.open(link)
                     ui.toast = nil
                 } label: {
                     Label(L("joinCall"), systemImage: "video.fill")
@@ -13497,10 +13500,10 @@ final class CommandBar: NSObject, NSWindowDelegate {
     private var keys: Any?
 
     /// What the app already knows, nothing asked of the system: the player it watches and its own timer.
-    static func discoveryContext(np: NowPlaying?, timerRunning: Bool) -> NusyDiscovery.Context {
+    static func discoveryContext(np: NowPlaying?, timerRunning: Bool, meeting: Bool = false) -> NusyDiscovery.Context {
         let media: NusyDiscovery.Media
         if let np, np.hasMedia { media = !np.canControl ? .uncontrollable : np.isPlaying ? .playing : .paused } else { media = .none }
-        return .init(media: media, timerRunning: timerRunning)
+        return .init(media: media, timerRunning: timerRunning, meeting: meeting)
     }
 
     /// The keys the ideas list answers to: arrows, Enter and Escape, with no ⌘⌃⌥.
@@ -13517,7 +13520,8 @@ final class CommandBar: NSObject, NSWindowDelegate {
 
     override init() {
         super.init()
-        model.context = { Self.discoveryContext(np: CommandReader.np, timerRunning: FocoTimer.current?.session != nil) }
+        model.context = { Self.discoveryContext(np: CommandReader.np, timerRunning: FocoTimer.current?.session != nil,
+                                                         meeting: UpcomingEvent.shared.callNow(at: Date()) != nil) }
         model.onIdeas = { [weak self] open in self?.ideasChanged(open) }
         model.onPicked = { [weak self] phrase in self?.picked(phrase) }
         let voice = VoiceInput.shared
@@ -14491,7 +14495,8 @@ final class NotchController {
             ? (inside || now.timeIntervalSince(leftSince ?? now) < 0.25)
             : (inside && !onNusy && ui.nusyReply == nil && now.timeIntervalSince(hoverSince ?? now) >= patience)
         // Stay open while macOS asks for camera permission (the mouse goes to that prompt).
-        if ui.toast != nil && now >= toastUntil { ui.toast = nil }
+        // With the pointer on its way to Join, the notice doesn't leave from under it; once pressed, the notch closes.
+        if let t = ui.toast { if now >= toastUntil && !(t.link != nil && inside) { ui.toast = nil } } else { toastUntil = .distantPast }
         // Under a reply it stays as it is, and when the reply goes it doesn't pop open in its place.
         if ui.nusyReply != nil { hadReply = true }
         else if hadReply { hadReply = false; heldShut = heldShut || (inside && !ui.expanded) }

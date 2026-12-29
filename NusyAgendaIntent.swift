@@ -16,6 +16,8 @@ enum NusyAgendaIntent: Equatable {
     case reminders
     /// "Marca comprar pão como feito": a reminder of macOS's, found by its name, checked off.
     case complete(String)
+    /// "Entra na reunião": the call that is on, or about to start.
+    case join
     /// Every few hours or minutes: macOS's reminders don't do that, and a wrong one would be worse than none.
     case tooOften
 
@@ -34,6 +36,7 @@ enum NusyAgendaIntent: Equatable {
         let t = fold(text)
         guard !t.isEmpty, t.count == text.count, t.count <= 300 else { return nil }
         if matches(t, #"^(?:(?:me )?(?:mostra|mostre|lista|liste|listar|le|leia|ver|quais (?:sao )?)\s*)?(?:os )?meus lembretes$|^quais lembretes (?:eu )?tenho$|^(?:mostra|lista|listar|ver) (?:os )?lembretes$|^(?:o que (?:eu )?tenho|o que falta) (?:pra|para) fazer$|^(?:show |list )?my reminders$|^(?:muestra )?mis recordatorios$"#) != nil { return .reminders }
+        if matches(t, #"^(?:entra|entre|entrar|me coloca) (?:na|em|no) (?:minha |uma )?(?:proxima )?(?:reuniao|call|chamada|videochamada)(?: agora)?$|^join (?:my |the )?(?:next )?(?:meeting|call)(?: now)?$|^(?:entra|entrar|unete|unirme|unirse) (?:a|en) (?:la |mi )?(?:proxima )?(?:reunion|llamada|videollamada)(?: ahora)?$"#) != nil { return .join }
         for p in [#"^(?:marca|marque|marcar)\s+(?:o lembrete\s+(?:de\s+)?)?(.+?)\s+como\s+(?:feit[oa]|concluid[oa]|pront[oa]|resolvid[oa]|hech[oa]|completad[oa]|terminad[oa])$"#,
                   #"^(?:conclui|concluir|completa|completar|risca|riscar|finaliza|finalizar)\s+o lembrete\s+(?:de\s+)?(.+)$"#,
                   #"^mark\s+(?:the reminder\s+)?(.+?)\s+as\s+(?:done|complete|completed|finished)$"#,

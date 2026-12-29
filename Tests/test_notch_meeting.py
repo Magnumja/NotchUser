@@ -15,11 +15,20 @@ check(f(["https://facetime.apple.com/join#v=1&p=AbC"]) == "https://facetime.appl
 check(f(["Rua das Flores, 10","https://example.com/agenda","https://google.com/meet"]) == nil,"no call link")
 check(f(["https://meet.google.com/landing"]) == nil,"meet without a room")
 check(f(["first https://zoom.us/j/1","second https://meet.google.com/abc-defg-hij"]) == "https://zoom.us/j/1","first field wins")
+check(f(["zoommtg://zoom.us/join?confno=1&zc=0"]) == nil,"an app scheme is never offered")
+check(f(["https://meet.google.com.evil.com/abc-defg-hij","https://zoom.us.evil.com/j/1","https://evilzoom.us/j/1"]) == nil,"look-alike hosts")
+for bad in ["http://zoom.us/j/1","https://zoom.us@evil.com/j/1","https://evil.com/zoom.us/j/1","file:///j/1","https://zoom.us:8443/j/1"] { check(!MeetingLink.trusted(URL(string:bad)!),"not trusted: "+bad) }
 let now=Date(timeIntervalSince1970:1_000_000)
 check(MeetingLink.minutesLeft(until:now.addingTimeInterval(600),now:now) == 10,"10 min")
 check(MeetingLink.minutesLeft(until:now.addingTimeInterval(61),now:now) == 2,"61 s rounds up")
 check(MeetingLink.minutesLeft(until:now.addingTimeInterval(20),now:now) == 1,"20 s")
 check(MeetingLink.minutesLeft(until:now,now:now) == nil,"started")
+func at(_ a:Double,_ b:Double)->(start:Date,end:Date) { (now.addingTimeInterval(a*60),now.addingTimeInterval(b*60)) }
+check(MeetingLink.pick([at(-20,40)],now:now) == 0,"late: still joins")
+check(MeetingLink.pick([at(-60,-1)],now:now) == nil,"over")
+check(MeetingLink.pick([at(20,50)],now:now) == nil,"too early")
+check(MeetingLink.pick([at(-55,5),at(3,30)],now:now) == 1,"the one about to start, not the one ending")
+check(MeetingLink.pick([at(-2,30),at(14,40)],now:now) == 0,"the one that just began")
 if bad == 0 { print("ok") } else { exit(1) }
 '''
 with tempfile.TemporaryDirectory() as t:
