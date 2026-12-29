@@ -1,0 +1,30 @@
+#!/usr/bin/env python3
+"""The video call behind a calendar event: which links count, and the countdown's minutes."""
+from pathlib import Path
+import subprocess, tempfile
+root=Path(__file__).resolve().parents[1]
+code=r'''import Foundation
+var bad=0
+func check(_ y:Bool,_ l:String) { if !y { print("FAIL",l);bad += 1 } }
+func f(_ s:[String?])->String? { MeetingLink.find(in:s)?.absoluteString }
+check(f([nil,"Sala 3","Entrar: https://meet.google.com/abc-defg-hij."]) == "https://meet.google.com/abc-defg-hij","meet in notes")
+check(f(["https://us02web.zoom.us/j/8812345678?pwd=Xy12"]) == "https://us02web.zoom.us/j/8812345678?pwd=Xy12","zoom with password")
+check(f(["Join Microsoft Teams Meeting <https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc%40thread.v2/0?context=x>"])?.hasPrefix("https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc") == true,"teams in angle brackets")
+check(f(["https://acme.webex.com/meet/ana"]) == "https://acme.webex.com/meet/ana","webex")
+check(f(["https://facetime.apple.com/join#v=1&p=AbC"]) == "https://facetime.apple.com/join#v=1&p=AbC","facetime")
+check(f(["Rua das Flores, 10","https://example.com/agenda","https://google.com/meet"]) == nil,"no call link")
+check(f(["https://meet.google.com/landing"]) == nil,"meet without a room")
+check(f(["first https://zoom.us/j/1","second https://meet.google.com/abc-defg-hij"]) == "https://zoom.us/j/1","first field wins")
+let now=Date(timeIntervalSince1970:1_000_000)
+check(MeetingLink.minutesLeft(until:now.addingTimeInterval(600),now:now) == 10,"10 min")
+check(MeetingLink.minutesLeft(until:now.addingTimeInterval(61),now:now) == 2,"61 s rounds up")
+check(MeetingLink.minutesLeft(until:now.addingTimeInterval(20),now:now) == 1,"20 s")
+check(MeetingLink.minutesLeft(until:now,now:now) == nil,"started")
+if bad == 0 { print("ok") } else { exit(1) }
+'''
+with tempfile.TemporaryDirectory() as t:
+    main=Path(t)/"main.swift"; main.write_text(code)
+    out=Path(t)/"t"
+    subprocess.run(["swiftc","-O","-o",str(out),str(root/"NotchMeeting.swift"),str(main)],check=True)
+    r=subprocess.run([str(out)],capture_output=True,text=True); print(r.stdout.strip())
+    raise SystemExit(r.returncode)

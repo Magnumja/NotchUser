@@ -14,6 +14,8 @@ enum NusyAgendaIntent: Equatable {
     case agenda(from: Date, to: Date)
     case next
     case reminders
+    /// "Marca comprar pão como feito": a reminder of macOS's, found by its name, checked off.
+    case complete(String)
     /// Every few hours or minutes: macOS's reminders don't do that, and a wrong one would be worse than none.
     case tooOften
 
@@ -32,6 +34,15 @@ enum NusyAgendaIntent: Equatable {
         let t = fold(text)
         guard !t.isEmpty, t.count == text.count, t.count <= 300 else { return nil }
         if matches(t, #"^(?:(?:me )?(?:mostra|mostre|lista|liste|listar|le|leia|ver|quais (?:sao )?)\s*)?(?:os )?meus lembretes$|^quais lembretes (?:eu )?tenho$|^(?:mostra|lista|listar|ver) (?:os )?lembretes$|^(?:o que (?:eu )?tenho|o que falta) (?:pra|para) fazer$|^(?:show |list )?my reminders$|^(?:muestra )?mis recordatorios$"#) != nil { return .reminders }
+        for p in [#"^(?:marca|marque|marcar)\s+(?:o lembrete\s+(?:de\s+)?)?(.+?)\s+como\s+(?:feit[oa]|concluid[oa]|pront[oa]|resolvid[oa]|hech[oa]|completad[oa]|terminad[oa])$"#,
+                  #"^(?:conclui|concluir|completa|completar|risca|riscar|finaliza|finalizar)\s+o lembrete\s+(?:de\s+)?(.+)$"#,
+                  #"^mark\s+(?:the reminder\s+)?(.+?)\s+as\s+(?:done|complete|completed|finished)$"#,
+                  #"^(?:check|tick) off\s+(?:the reminder\s+)?(.+)$"#] {
+            guard let m = matches(t, p), let r = t.range(of: m[1]) else { continue }
+            let start = t.distance(from: t.startIndex, to: r.lowerBound)
+            let name = String(text.dropFirst(start).prefix(m[1].count)).trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty { return .complete(name) }
+        }
         if matches(t, #"^(?:qual (?:e )?(?:o )?)?(?:meu )?proximo compromisso$|^(?:what's |whats )?my next (?:event|meeting|appointment)$|^(?:cual es )?mi proxima? (?:cita|evento)$"#) != nil { return .next }
         if let day = agendaDay(t) { return agenda(day, now, calendar) }
 
@@ -285,5 +296,21 @@ enum NusyAgendaIntent: Equatable {
             if date > now { return When(date: date, hasTime: true, repeats: f.repeats) }
         }
         return nil
+    }
+}
+
+extension NusyAgendaIntent {
+    /// Which of these reminders the name means: the same name first, else the ones whose name holds it (or that it holds).
+    static func pick(_ name: String, among titles: [String]) -> [Int] {
+        func plain(_ s: String) -> String {
+            fold(s).replacingOccurrences(of: #"^(?:o|a|os|as|de|the|el|la)\s+"#, with: "", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .!?,"))
+        }
+        let q = plain(name)
+        guard q.count >= 2 else { return [] }
+        let all = titles.map(plain)
+        let same = all.indices.filter { all[$0] == q }
+        if !same.isEmpty { return same }
+        return all.indices.filter { all[$0].count >= 3 && (all[$0].contains(q) || q.contains(all[$0])) }
     }
 }

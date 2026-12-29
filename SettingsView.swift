@@ -245,6 +245,7 @@ struct SettingsView: View {
                     SettingsToggleRow(title: L("peekOnTrack"), isOn: $settings.peekOnTrackChange)
                     Divider()
                     SettingsToggleRow(title: L("pages"), isOn: $settings.pagesEnabled)
+                    if settings.pagesEnabled { PageOrderRow(order: $settings.pageOrder) }
                     Divider()
                     SettingsToggleRow(title: L("otherScreens"), isOn: $settings.showOnAllScreens)
                 }

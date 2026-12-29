@@ -8,6 +8,8 @@ enum NusyAgenda {
     private static let store = EKEventStore()
     /// The last thing added, for the Undo button. An identifier, never a copy.
     private static var added: (id: String, event: Bool, date: Date)?
+    /// The last reminder checked off, for the same Undo button.
+    private static var finished: String?
     private static var latest = UUID()
 
     /// When the agenda was last read, so "e amanhã?" right after it means that day's agenda. Only for three minutes.
@@ -57,6 +59,28 @@ enum NusyAgenda {
                 let e = events(now, now.addingTimeInterval(30 * 86400)).first { !$0.isAllDay && $0.startDate > now }
                 guard let e else { return (.init(icon: "calendar", title: L("agendaNoNext"), detail: nil, ok: true), false) }
                 return (.init(icon: "calendar", title: e.title ?? "", detail: spoken(.init(date: e.startDate, hasTime: true)), ok: true), false)
+            }
+        case .complete(let name):
+            return NotchCommand(title: L("agendaReminders"), icon: "checkmark.circle", answers: true, completionIsDeferred: true) {
+                begin("checkmark.circle", .reminder) { done in
+                    store.fetchReminders(matching: store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)) { list in
+                        let all = list ?? []
+                        let found = NusyAgendaIntent.pick(name, among: all.map { $0.title ?? "" }).map { all[$0] }
+                        DispatchQueue.main.async {
+                            guard found.count == 1, let r = found.first else {
+                                let lines = found.prefix(4).map { "• " + String(($0.title ?? "").prefix(60)) }
+                                return done(.init(icon: "checklist", title: found.isEmpty ? L("agendaNoSuchReminder", name) : L("agendaWhichReminder"),
+                                                  detail: lines.isEmpty ? nil : lines.joined(separator: "\n"), ok: false), false)
+                            }
+                            r.isCompleted = true
+                            do {
+                                try store.save(r, commit: true)
+                                added = nil; finished = r.calendarItemIdentifier
+                                done(.init(icon: "checkmark.circle.fill", title: L("agendaCompleted"), detail: r.title, ok: true), true)
+                            } catch { done(.init(icon: "checklist", title: L("agendaFailed"), detail: nil, ok: false), false) }
+                        }
+                    }
+                }
             }
         case .tooOften:
             return NotchCommand(title: L("agendaReminder"), icon: "bell.badge", answers: true) { .init(icon: "bell.badge", title: L("agendaTooOften"), detail: nil, ok: false) }
@@ -128,7 +152,7 @@ enum NusyAgenda {
             if let rule = rule(when.repeats) { r.addRecurrenceRule(rule) }
         }
         try store.save(r, commit: true)
-        added = (r.calendarItemIdentifier, false, Date())
+        added = (r.calendarItemIdentifier, false, Date()); finished = nil
     }
     static func add(event title: String, when: NusyAgendaIntent.When) throws {
         guard let calendar = store.defaultCalendarForNewEvents else { throw Problem.nowhere }
@@ -140,7 +164,7 @@ enum NusyAgenda {
         if when.hasTime { e.addAlarm(EKAlarm(relativeOffset: -900)) }
         if let rule = rule(when.repeats) { e.addRecurrenceRule(rule) }
         try store.save(e, span: .thisEvent, commit: true)
-        added = (e.calendarItemIdentifier, true, Date())
+        added = (e.calendarItemIdentifier, true, Date()); finished = nil
     }
     private static func rule(_ r: NusyAgendaIntent.Repeat?) -> EKRecurrenceRule? {
         switch r {
@@ -155,6 +179,15 @@ enum NusyAgenda {
     }
     private static var undoButton: NusyAction { NusyAction(kind: .undo, title: L("actUndo"), run: undo) }
     private static func undo() {
+        // A reminder just checked off goes back on the list.
+        if let id = finished {
+            finished = nil
+            let r = store.calendarItem(withIdentifier: id) as? EKReminder
+            r?.isCompleted = false
+            let ok = r != nil && (try? store.save(r!, commit: true)) != nil
+            NusyBubble.shared.done(L(ok ? "agendaUndone" : "agendaFailed"), linger: 4, expression: ok ? .happy : .confused)
+            return
+        }
         guard let a = added, let item = store.calendarItem(withIdentifier: a.id) else { NusyBubble.shared.dismiss("button"); return }
         added = nil
         let ok: Bool
@@ -192,8 +225,10 @@ enum NusyAgenda {
     static func watchNextEvent(_ show: @escaping (NotchState.Toast) -> Void) {
         watch?.invalidate()
         let t = Timer(timeInterval: 60, repeats: true) { _ in
-            guard Settings.shared.nextEventEnabled, allowed(.event), let e = nextEvent(at: Date()) else { return }
-            show(e)
+            guard Settings.shared.nextEventEnabled, allowed(.event) else { UpcomingEvent.shared.set(nil); return }
+            let now = Date()
+            UpcomingEvent.shared.set(soonest(at: now))
+            if let e = nextEvent(at: now) { show(e) }
         }
         t.tolerance = 15
         RunLoop.main.add(t, forMode: .common)
@@ -207,8 +242,15 @@ enum NusyAgenda {
         let minutes = Int((e.startDate.timeIntervalSince(now) / 60).rounded())
         let at = DateFormatter.localizedString(from: e.startDate, dateStyle: .none, timeStyle: .short)
         return .init(icon: "calendar", title: e.title ?? L("agendaRead"), detail: minutes >= 1 ? L("nextEventIn", minutes, at) : L("nextEventNow", at), ok: true,
-                     tint: e.calendar?.color.map { Color(nsColor: $0) })
+                     tint: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e))
     }
+    /// The timed event starting in the next ten minutes, for the countdown in the closed notch.
+    static func soonest(at now: Date) -> UpcomingEvent.Soon? {
+        guard let e = events(now, now.addingTimeInterval(10.5 * 60)).first(where: { !$0.isAllDay && $0.startDate > now }) else { return nil }
+        return .init(id: key(e), title: e.title ?? L("agendaRead"), start: e.startDate,
+                     color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e))
+    }
+    private static func link(_ e: EKEvent) -> URL? { MeetingLink.find(in: [e.url?.absoluteString, e.location, e.notes]) }
     /// A repeating event has one identifier for all its days: the start tells them apart.
     private static func key(_ e: EKEvent) -> String { (e.eventIdentifier ?? e.title ?? "") + "@" + String(Int(e.startDate.timeIntervalSince1970)) }
 
@@ -252,5 +294,25 @@ enum NusyAgenda {
         case .weeks(let n): return base + " · " + L("agendaEveryWeeks", n)
         case .months(let n): return base + " · " + L("agendaEveryMonths", n)
         }
+    }
+}
+
+/// The next timed event, while it is ten minutes away or less: the closed notch counts down to it.
+final class UpcomingEvent: ObservableObject {
+    static let shared = UpcomingEvent()
+    struct Soon: Equatable {
+        let id: String
+        let title: String
+        let start: Date
+        let color: Color?
+        let link: URL?
+    }
+    @Published private(set) var soon: Soon?
+    func set(_ s: Soon?) { if soon != s { soon = s } }
+    /// Still ahead: a countdown that reached its start goes away on its own, without waiting for the next check.
+    func current(at now: Date) -> Soon? { soon.flatMap { $0.start > now ? $0 : nil } }
+    func join() {
+        guard let url = soon?.link else { return }
+        NSWorkspace.shared.open(url)
     }
 }

@@ -236,3 +236,49 @@ struct SettingsChoice<T: Hashable & Identifiable>: View {
         }
     }
 }
+
+/// The tabs of the paged notch, in their order, each with arrows to move it.
+struct PageOrderRow: View {
+    @Binding var order: [String]
+    private var pages: [NotchState.Page] { NotchState.Page.allCases.sorted { $0.rank < $1.rank } }
+    private func symbol(_ p: NotchState.Page) -> String {
+        switch p {
+        case .main: return "music.note"
+        case .shelf: return "tray.full.fill"
+        case .activities: return "bolt.fill"
+        case .launcher: return "square.grid.2x2.fill"
+        }
+    }
+    private func move(_ p: NotchState.Page, by step: Int) {
+        var list = pages.map(\.rawValue)
+        guard let i = list.firstIndex(of: p.rawValue), list.indices.contains(i + step) else { return }
+        list.swapAt(i, i + step)
+        order = list
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L("pageOrder")).font(.system(size: 13))
+            HStack(spacing: 8) {
+                ForEach(Array(pages.enumerated()), id: \.element) { i, p in
+                    let name = L("page." + p.rawValue)
+                    HStack(spacing: 4) {
+                        Button { move(p, by: -1) } label: { Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold)) }
+                            .buttonStyle(.plain).disabled(i == 0).opacity(i == 0 ? 0.25 : 0.8)
+                            .accessibilityLabel(L("moveLeft", name))
+                        Label(name, systemImage: symbol(p)).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                        Button { move(p, by: 1) } label: { Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)) }
+                            .buttonStyle(.plain).disabled(i == pages.count - 1).opacity(i == pages.count - 1 ? 0.25 : 0.8)
+                            .accessibilityLabel(L("moveRight", name))
+                    }
+                    .padding(.horizontal, 8).frame(height: 28)
+                    .background(Capsule(style: .continuous).fill(Color.white.opacity(0.08)))
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: order)
+            Text(L("pageOrderHint")).font(.system(size: 12)).foregroundColor(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 4)
+    }
+}

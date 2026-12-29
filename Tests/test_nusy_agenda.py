@@ -85,6 +85,18 @@ check(f("e amanhã?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:
 check(f("e na sexta?") == .agenda(from:d("2026-11-27 00:00"),to:d("2026-11-28 00:00")),"follow friday")
 check(f("and tomorrow?") == .agenda(from:d("2026-11-26 00:00"),to:d("2026-11-27 00:00")),"follow english")
 for s in ["e amanhã vai chover?","e abre o spotify","amanhã","e em Curitiba?"] { check(f(s) == nil,"not a follow-up: "+s) }
+check(p("marca comprar pão como feito") == .complete("comprar pão"),"complete pt")
+check(p("Marque o lembrete de Ligar pro João como concluído") == .complete("Ligar pro João"),"complete pt with lembrete de")
+check(p("conclui o lembrete pagar a luz") == .complete("pagar a luz"),"conclui o lembrete")
+check(p("mark call Ana as done") == .complete("call Ana"),"complete en")
+check(p("check off buy milk") == .complete("buy milk"),"check off")
+check(p("marca reunião amanhã às 10") != .complete("reunião amanhã às 10"),"marca event stays an event")
+let titles=["Comprar pão","Comprar pão de queijo","Ligar pro João","Pagar a luz"]
+check(NusyAgendaIntent.pick("comprar pão",among:titles) == [0],"exact name wins")
+check(NusyAgendaIntent.pick("joão",among:titles) == [2],"part of the name")
+check(NusyAgendaIntent.pick("comprar",among:titles) == [0,1],"two candidates")
+check(NusyAgendaIntent.pick("a luz",among:titles) == [3],"article dropped")
+check(NusyAgendaIntent.pick("x",among:titles) == [],"too short")
 if bad > 0 { exit(1) }
 print("PASS: reminders, events and calendar questions")
 '''

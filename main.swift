@@ -249,6 +249,8 @@ final class Settings: ObservableObject {
     static let lyricsChanged = Notification.Name("NotchUser.lyricsSettingChanged")
     /// When the open notch would get too tall, its sections become pages with dots.
     @Published var pagesEnabled: Bool { didSet { d.set(pagesEnabled, forKey: "pagesEnabled") } }
+    /// The order of the tabs when the notch is in pages (music, shelf, agents, shortcuts).
+    @Published var pageOrder: [String] { didSet { d.set(pageOrder, forKey: "pageOrder") } }
     /// Ask GitHub once a day whether a newer NotchUser is out.
     @Published var checkUpdates: Bool {
         didSet {
@@ -306,6 +308,7 @@ final class Settings: ObservableObject {
         lyricsEnabled = d.bool(forKey: "lyricsEnabled")
         lyricsClosed = d.bool(forKey: "lyricsClosed")
         pagesEnabled = d.object(forKey: "pagesEnabled") as? Bool ?? true
+        pageOrder = d.stringArray(forKey: "pageOrder") ?? NotchState.Page.defaultOrder
         checkUpdates = d.object(forKey: "checkUpdates") as? Bool ?? true
         backdrop = Backdrop(rawValue: d.string(forKey: "backdrop") ?? "") ?? .album
         // Nothing stored (or something this version doesn't know): Studio, without writing anything.
@@ -1010,6 +1013,12 @@ enum Strings {
                                "pt": "Uns 10 minutos antes de um evento do Calendário, o notch mostra. Só se o NotchUser puder ler seu Calendário; nada sai deste Mac.",
                                "es": "Unos 10 minutos antes de un evento del Calendario, el notch lo muestra. Solo si NotchUser puede leer tu Calendario; nada sale de este Mac."],
         "nextEventIn": ["en": "In %d min · %@", "pt": "Em %d min · %@", "es": "En %d min · %@"],
+        "agendaCompleted": ["en": "Done ✓", "pt": "Feito ✓", "es": "Hecho ✓"],
+        "agendaNoSuchReminder": ["en": "No open reminder called “%@”.", "pt": "Não achei um lembrete aberto chamado “%@”.", "es": "No encontré un recordatorio abierto llamado “%@”."],
+        "agendaWhichReminder": ["en": "Which one? Say its full name.", "pt": "Qual deles? Diga o nome completo.", "es": "¿Cuál? Di su nombre completo."],
+        "joinCall": ["en": "Join", "pt": "Entrar", "es": "Unirse"],
+        "eventMinutes": ["en": "%d min", "pt": "%d min", "es": "%d min"],
+        "joinNextCall": ["en": "Join %@", "pt": "Entrar em %@", "es": "Unirse a %@"],
         "nextEventNow": ["en": "Now · %@", "pt": "Agora · %@", "es": "Ahora · %@"],
         "addonLyrics": ["en": "Synced lyrics", "pt": "Letras sincronizadas", "es": "Letras sincronizadas"],
         "addonLyricsHint": ["en": "A lyrics button in the player. Lyrics come from LRCLIB, a free database, only when you open them: just the song's title, artist and length are sent.",
@@ -1018,6 +1027,10 @@ enum Strings {
         "lyricsClosed": ["en": "Also in the closed notch", "pt": "Também no notch fechado", "es": "También en el notch cerrado"],
         "lyrics": ["en": "Lyrics", "pt": "Letra", "es": "Letra"],
         "lyricsLoading": ["en": "Looking for the lyrics…", "pt": "Procurando a letra…", "es": "Buscando la letra…"],
+        "pageOrder": ["en": "Order of the pages", "pt": "Ordem das páginas", "es": "Orden de las páginas"],
+        "pageOrderHint": ["en": "How the tabs line up when the notch is in pages. Use the arrows to move one.", "pt": "Como as abas ficam quando o notch está em páginas. Use as setas para mover uma.", "es": "Cómo quedan las pestañas cuando el notch está en páginas. Usa las flechas para mover una."],
+        "moveLeft": ["en": "Move %@ left", "pt": "Mover %@ para a esquerda", "es": "Mover %@ a la izquierda"],
+        "moveRight": ["en": "Move %@ right", "pt": "Mover %@ para a direita", "es": "Mover %@ a la derecha"],
         "pages": ["en": "Use pages when the notch gets full", "pt": "Usar páginas quando o notch encher", "es": "Usar páginas cuando el notch se llene"],
         "page.focus": ["en": "Focus", "pt": "Foco", "es": "Enfoque"],
         "page.launcher": ["en": "Shortcuts", "pt": "Atalhos", "es": "Atajos"],
@@ -5745,6 +5758,8 @@ final class NotchState: ObservableObject {
         var level: Double? = nil
         /// A notice that isn't a success or a problem (a calendar event) takes its own color instead.
         var tint: Color? = nil
+        /// A calendar event's video call: the notice offers Join.
+        var link: URL? = nil
     }
     @Published var toast: Toast?
     /// The button in the open notch that opens the right-click menu.
@@ -5764,11 +5779,13 @@ final class NotchState: ObservableObject {
     static func toastWidth(_ t: Toast, notch: CGFloat) -> CGFloat {
         func w(_ s: String, _ f: NSFont) -> CGFloat { ceil((s as NSString).size(withAttributes: [.font: f]).width) }
         let text = max(w(t.title, .systemFont(ofSize: 13.5, weight: .semibold)), w(t.detail ?? "", .systemFont(ofSize: 11.5)))
-        let content = hPad * 2 + 34 + 12 + text + (t.level != nil ? 76 : 0) + 10
+        let content = hPad * 2 + 34 + 12 + text + (t.level != nil ? 76 : 0) + (t.link != nil ? joinWidth : 0) + 10
         return min(width, max(notch + 150, ceil(content)))
     }
     /// Twelve of these are the curve at the top; the rest is air around what's inside.
     static let hPad: CGFloat = 32
+    /// Room for the Join button of a notice about a call.
+    static let joinWidth: CGFloat = 84
     static let topPad: CGFloat = 6, bottomPad: CGFloat = 14
     static let focusHeight: CGFloat = 44
     static let activityHeight: CGFloat = 46
@@ -5817,6 +5834,7 @@ final class NotchState: ObservableObject {
     /// Whether the closed notch grows side pieces: something to show beside the camera.
     static func isExtended(np: NowPlaying, shelf: Shelf, foco: FocoTimer, activities: Activities, mic: MicMonitor) -> Bool {
         np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty || mic.shown || Settings.shared.nusyInNotch
+            || UpcomingEvent.shared.current(at: Date()) != nil
     }
 
     /// From the top of the open notch to where the launcher starts (it's always last).
@@ -5837,7 +5855,12 @@ final class NotchState: ObservableObject {
     }
 
     // Pages: music (with Foco), shelf, activities, one at a time, when stacking them gets too tall.
-    enum Page: String { case main, shelf, activities, launcher }
+    enum Page: String, CaseIterable {
+        case main, shelf, activities, launcher
+        static let defaultOrder = allCases.map(\.rawValue)
+        /// Where it goes among the tabs: as chosen in Settings, a page missing from that list after the rest.
+        var rank: Int { Settings.shared.pageOrder.firstIndex(of: rawValue) ?? 100 + (Self.allCases.firstIndex(of: self) ?? 0) }
+    }
     @Published var page = Page(rawValue: UserDefaults.standard.string(forKey: "notchPage") ?? "") ?? .main
     /// The page someone chose is where it opens next time; one that came up by itself isn't a choice.
     func choose(_ p: Page) {
@@ -5864,7 +5887,7 @@ final class NotchState: ObservableObject {
         if showShelf { p.append(.shelf) }
         if activityRows > 0 { p.append(.activities) }
         if showLauncher { p.append(.launcher) }
-        return p
+        return p.sorted { $0.rank < $1.rank }
     }
     var paged: Bool {
         guard Settings.shared.pagesEnabled, !dragging, pages.count > 1 else { return false }
@@ -9605,6 +9628,9 @@ enum NotchMenu {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { CommandBar.shared.show() }
             })
         }
+        if let soon = UpcomingEvent.shared.current(at: Date()), soon.link != nil {
+            m.addItem(item(L("joinNextCall", String(soon.title.prefix(40))), "video") { UpcomingEvent.shared.join() })
+        }
         if let foco = FocoTimer.current {
             if foco.own != nil {
                 m.addItem(item(L("timerCancel") + " (" + FocoTimer.clock(foco.remaining(at: Date())) + ")", "timer") { foco.stopOwn() })
@@ -10343,6 +10369,7 @@ struct NotchView: View {
     @ObservedObject var mic: MicMonitor
     @ObservedObject var lyrics = Lyrics.shared
     @ObservedObject var settings = Settings.shared
+    @ObservedObject var upcoming = UpcomingEvent.shared
     /// The volume slider is out (the app icons beside it step aside).
     @StateObject private var volumeOpen = Box(false)
     @StateObject private var activityPage = Box(0)
@@ -10396,7 +10423,8 @@ struct NotchView: View {
                         .frame(width: open.width, height: total)
                         .blur(radius: 50)
                         .saturation(glass ? 1.5 : 1)
-                        .opacity(glass ? 0.55 : 0.4)
+                        // A bright cover shows fainter: the text over it stays legible.
+                        .opacity(CoverShade.opacity(base: glass ? 0.55 : 0.4, luminance: CoverShade.luminance(art)))
                         // Sharing the panel, the light stays behind the player: gone before the agents' rows,
                         // the shelf or the shortcuts.
                         .mask(coverMask(light, total: total))
@@ -10718,6 +10746,22 @@ struct NotchView: View {
                 Image(systemName: "hand.raised.fill")
                     .font(.system(size: 12, weight: .bold)).foregroundColor(activity.color)
                     .symbolEffect(.bounce, value: activity.question)
+            } else if upcoming.soon != nil {
+                // A calendar event starts in ten minutes or less: how long, in its calendar's color.
+                TimelineView(.periodic(from: .now, by: 15)) { ctx in
+                    if let soon = upcoming.current(at: ctx.date), let min = MeetingLink.minutesLeft(until: soon.start, now: ctx.date) {
+                        HStack(spacing: 3) {
+                            Image(systemName: soon.link != nil ? "video.fill" : "calendar")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(L("eventMinutes", min))
+                                .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                        }
+                        .foregroundColor(soon.color ?? .white.opacity(0.9))
+                        .fixedSize()
+                        .help(soon.title)
+                        .accessibilityLabel(L("nextEventIn", min, soon.title))
+                    }
+                }
             } else if np.hasMedia, let activity, activity.state == .running {
                 ActivityBadge(item: activity, size: ui.notchH - 14)
                     .transition(.scale.combined(with: .opacity))
@@ -11445,6 +11489,21 @@ struct NotchDrop: DropDelegate {
                     Capsule().fill(color).frame(width: max(5, 64 * CGFloat(level)))
                 }
                 .frame(width: 64, height: 5)
+            }
+            if let link = t.link {
+                Button {
+                    NSWorkspace.shared.open(link)
+                    ui.toast = nil
+                } label: {
+                    Label(L("joinCall"), systemImage: "video.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.black)
+                        .padding(.horizontal, 12).frame(height: 28)
+                        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.92)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help(link.host ?? link.absoluteString)
             }
         }
         .frame(height: NotchState.toastHeight)
@@ -14363,6 +14422,7 @@ final class NotchController {
         let settings = Settings.shared
         let clockShown = np.hasMedia && (settings.closedLeft == .clock || settings.closedRight == .clock)
         let timerShown = foco.session != nil || clockShown || (!np.hasMedia && !activities.items.isEmpty && !activities.waiting)
+            || UpcomingEvent.shared.current(at: Date()) != nil
         if ui.timerShown != timerShown { ui.timerShown = timerShown }
         let scale = CGFloat(min(max(Settings.shared.notchScale, 0.85), Double(NotchState.maxScale)))
         if ui.scale != scale { ui.scale = scale }
@@ -14553,7 +14613,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppLocation.offerMove()
         Shelf.current = shelf
         NusyCloudAI.register()
-        NusyAgenda.watchNextEvent { [weak self] toast in self?.showToast(toast, seconds: 6) }
+        // A call stays a little longer, so there is time to press Join.
+        NusyAgenda.watchNextEvent { [weak self] toast in self?.showToast(toast, seconds: toast.link != nil ? 12 : 6) }
         ClipboardHistory.shared.update()
         NusyBrain.shared.conversing = { NusyBubble.shared.isPresented }
         rebuild()
