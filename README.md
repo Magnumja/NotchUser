@@ -57,7 +57,7 @@ The answer shows up in a bubble right under the camera, then gets out of your wa
 | 🎵 **Play, pause, skip, open apps** | Spotify, Music and your apps, without touching the mouse |
 | ⏱ **Start a timer** | It counts down in the closed notch and chimes when it's up |
 | 🌦 **Check the weather** | Today, tomorrow, the weekend, for your city or any other |
-| 📅 **Remind you, plan your day** | Reminders and events go straight into macOS's own Reminders and Calendar |
+| 📅 **Remind you, plan your day** | Reminders and events go straight into macOS's own Reminders and Calendar, and it can move, cancel or check them off |
 | 📂 **Find, bring and tidy files** | It shows what it will move before moving it, and **"undo" puts everything back**, keeping anything it couldn't return yet for another try |
 | 🔁 **Run your routines** | Save several steps under one name ("focus mode") and run them with a word |
 | 🧠 **Handle the rest** | Optional AI for what it doesn't understand on its own: Apple's on-device model, Ollama, or your own key |
@@ -89,6 +89,20 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **Your builds too.** `npm`, Xcode, `cargo`, `docker`, `git push`… show up on their own, with a check or a cross when they end.
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
+
+## New in 1.13
+
+**Your meetings, one click away.** When an event has a Meet, Zoom, Teams, Webex or FaceTime link, the notice before it comes with a **Join** button, and the closed notch counts down the last 10 minutes. Or just tell Nusy "join the call".
+
+**Nusy looks after your calendar.** "Cancel the meeting tomorrow", "reschedule the dentist to Friday at 9 am", "mark call Ana as done". It shows you the event and asks before changing it, and **Undo** puts it back. Events with guests are left to Calendar, so nobody gets a surprise notice.
+
+**Also:**
+
+- **Pages in your order.** Line up Music, Files, Agents and Shortcuts in **Settings → General**.
+- **Legible over any cover.** A bright cover steps back so the text on it stays readable.
+- **It understands more of how you talk.** "Schedule a meeting tomorrow from 3 to 4 pm" keeps its end time, and "70 inches in cm", "keep awake for 1 hour" and "alarm 7:30" do what they say.
+- **Sums you can trust.** Thousands and percentages are read right: 200 minus 15% is 170.
+- **Fixes** in ZIPs with repeated names, links typed with capitals and lyrics from another version of the song.
 
 ## New in 1.12
 

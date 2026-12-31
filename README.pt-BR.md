@@ -56,7 +56,7 @@ A resposta aparece num balão logo abaixo da câmera, e depois sai do caminho.
 | 🎵 **Tocar, pausar, pular, abrir apps** | Spotify, Music e seus apps, sem encostar no mouse |
 | ⏱ **Começar um timer** | A contagem aparece no notch fechado e toca um aviso no fim |
 | 🌦 **Ver a previsão do tempo** | Hoje, amanhã, o fim de semana, na sua cidade ou em qualquer outra |
-| 📅 **Lembrar você, montar seu dia** | Lembretes e eventos vão direto pros Lembretes e o Calendário do próprio macOS |
+| 📅 **Lembrar você, montar seu dia** | Lembretes e eventos vão direto pros Lembretes e o Calendário do próprio macOS, e ela também adia, cancela ou marca como feito |
 | 📂 **Achar, trazer e organizar arquivos** | Ela mostra o que vai mover antes de mover, e **"desfaz" devolve tudo**, guardando o que ainda não deu pra devolver para tentar de novo |
 | 🔁 **Rodar suas rotinas** | Guarde vários passos com um nome ("modo foco") e rode com uma palavra |
 | 🧠 **Cuidar do resto** | IA opcional pro que ela não entende sozinha: o modelo da Apple no Mac, o Ollama, ou a sua chave |
@@ -88,6 +88,20 @@ O notch é um espaço morto no meio da barra de menus. O NotchUser transforma el
 - **Seus builds também.** `npm`, Xcode, `cargo`, `docker`, `git push`… aparecem sozinhos, com um ✓ ou um ✕ quando terminam.
 - **Uma prateleira pra tudo que está de passagem.** Solte arquivos, links ou texto nela e arraste pra onde precisar.
 - **Tão leve que dá pra esquecer.** Cerca de **0,1% de CPU e 30–50 MB** com música tocando. As animações rodam no Core Animation, dentro do macOS.
+
+## Novidades da 1.13
+
+**Sua reunião a um clique.** Quando o evento tem link do Meet, Zoom, Teams, Webex ou FaceTime, o aviso antes dele vem com um botão **Entrar**, e o notch fechado conta os últimos 10 minutos. Ou diga pra Nusy "entra na reunião".
+
+**A Nusy cuida da sua agenda.** "Cancela a reunião de amanhã", "remarca o dentista pra sexta às 9h", "marca comprar pão como feito". Ela mostra o evento e pergunta antes de mudar, e o **Desfazer** traz de volta. Eventos com convidados ficam pro Calendário, pra ninguém receber um aviso de surpresa.
+
+**E também:**
+
+- **Páginas na sua ordem.** Organize Música, Arquivos, Agentes e Atalhos em **Ajustes → Geral**.
+- **Legível sobre qualquer capa.** Uma capa clara recua pra o texto continuar fácil de ler.
+- **Entende melhor o seu jeito de falar.** "Marca reunião amanhã das 15h às 16h" guarda a hora de término, e "70 polegadas em cm", "mantém acordado por uma hora" e "alarme 7:30" fazem o que dizem.
+- **Contas em que dá pra confiar.** Milhares e porcentagens são lidos direito: 200 menos 15% dá 170.
+- **Correções** em ZIPs com nomes repetidos, links digitados com maiúsculas e letras de outra versão da música.
 
 ## Novidades da 1.12
 
