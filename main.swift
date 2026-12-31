@@ -1037,6 +1037,7 @@ enum Strings {
         "cmd.joinCall": ["en": "Join the call", "pt": "Entrar na reunião", "es": "Entrar a la reunión"],
         "joinUnanswered": ["en": "You haven't answered this invitation. Join anyway?", "pt": "Você ainda não respondeu a este convite. Entrar mesmo assim?", "es": "Aún no has respondido a esta invitación. ¿Entrar igualmente?"],
         "joinFrom": ["en": "From: %@", "pt": "De: %@", "es": "De: %@"],
+        "joinFromUnknown": ["en": "unknown sender", "pt": "remetente desconhecido", "es": "remitente desconocido"],
         "joinOpens": ["en": "Opens: %@", "pt": "Abre: %@", "es": "Abre: %@"],
         "joiningCall": ["en": "Opening the call", "pt": "Abrindo a reunião", "es": "Abriendo la reunión"],
         "agendaNoCall": ["en": "No call on now or in the next 15 minutes.", "pt": "Nenhuma reunião com link agora nem nos próximos 15 minutos.", "es": "Ninguna reunión con enlace ahora ni en los próximos 15 minutos."],

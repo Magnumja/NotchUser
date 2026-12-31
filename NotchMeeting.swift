@@ -45,6 +45,10 @@ enum MeetingLink {
     /// invisible and nothing that turns the text around, so they can't pass for the lines the app writes.
     static func plain(_ text: String, max: Int) -> String {
         let kept = text.unicodeScalars.map { u -> Character in
+            // Blank letters (Hangul fillers, empty Braille) count as invisible; an emoji's own selector stays.
+            if u.value == 0x2800 || (u.properties.isDefaultIgnorableCodePoint && u.value != 0xFE0F) { return " " }
+            // The app puts the title in quotes: it can't close them itself.
+            if "\"“”„‟«»".unicodeScalars.contains(u) { return "'" }
             switch u.properties.generalCategory {
             case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: return " "
             default: return Character(u)
@@ -52,6 +56,20 @@ enum MeetingLink {
         }
         let line = String(kept).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return line.count > max ? String(line.prefix(max)) + "…" : line
+    }
+
+    /// Who an invitation is from: the address and only that, since a name is whatever the sender typed. nil when
+    /// there is none. The domain is never cut, and an address dressed up to look like another shows just its domain.
+    static func sender(_ url: URL) -> String? {
+        let raw = url.absoluteString
+        guard raw.lowercased().hasPrefix("mailto:") else { return nil }
+        let coded = raw.dropFirst(7).prefix { $0 != "?" }
+        guard let address = String(coded).removingPercentEncoding, let at = address.lastIndex(of: "@") else { return nil }
+        let name = address[..<at], domain = String(address[address.index(after: at)...])
+        guard !domain.isEmpty, domain.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.alphanumerics.contains($0) || $0 == "." || $0 == "-" }) else { return nil }
+        let simple = !name.isEmpty && name.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._%+-".unicodeScalars.contains($0)) }
+        guard simple else { return "…@" + domain }
+        return (name.count > 30 ? name.prefix(30) + "…" : name) + "@" + domain
     }
 
     /// Whole minutes left until the start, rounded up so "1 min" means it is about to begin; nil once it has.

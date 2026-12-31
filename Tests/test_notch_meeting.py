@@ -36,6 +36,16 @@ check(MeetingLink.plain("Daily\nDe: ana@acme.com\r\n\u{2028}Abre: x",max:80) == 
 check(MeetingLink.plain("a\u{202E}b\u{200B}c\u{0007}",max:80) == "a b c","nothing invisible or reversed")
 check(MeetingLink.plain("Reunião com a Ana ☕️",max:80) == "Reunião com a Ana ☕️","ordinary titles stay")
 check(MeetingLink.plain("abcdef",max:3) == "abc…","cut")
+check(MeetingLink.plain("a\u{3164}\u{115F}\u{2800}\u{FFA0}b",max:80) == "a b","blank letters")
+check(MeetingLink.plain("Daily” De: “x\"",max:80) == "Daily' De: 'x'","can't close the quotes")
+func from(_ s:String)->String? { URL(string:s).flatMap(MeetingLink.sender) }
+check(from("mailto:ana.lima+cal@acme.com") == "ana.lima+cal@acme.com","address")
+check(from("MAILTO:ana@acme.com?subject=x") == "ana@acme.com","nothing after the address")
+check(from("mailto:" + String(repeating:"a",count:70) + "@evil.com") == String(repeating:"a",count:30) + "…@evil.com","the domain is never cut")
+check(from("mailto:ana%40acme.com%20@evil.com") == "…@evil.com","dressed up as another address")
+check(from("mailto:%22ana@acme.com%22@evil.com") == "…@evil.com","quoted address")
+check(from("urn:uuid:123") == nil && from("https://acme.com/ana") == nil && from("mailto:ana") == nil,"no address, no sender")
+check(from("mailto:ana@%D0%B0cme.com") == nil,"a look-alike letter in the domain")
 if bad == 0 { print("ok") } else { exit(1) }
 '''
 with tempfile.TemporaryDirectory() as t:
