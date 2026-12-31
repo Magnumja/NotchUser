@@ -92,15 +92,17 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 
 ## New in 1.13
 
+**1.13.1:** "Join the call" never lets a stranger's invitation go ahead of your own meeting. One you haven't answered is shown first, with the sender's address and where it opens, and only your click joins it. Nusy also understands more English: "move tomorrow's meeting to 4 pm", "push the meeting back 30 minutes", "what's 15% of 200".
+
 **Your meetings, one click away.** When an event has a Meet, Zoom, Teams, Webex or FaceTime link, the notice before it comes with a **Join** button, and the closed notch counts down the last 10 minutes. Or just tell Nusy "join the call".
 
-**Nusy looks after your calendar.** "Cancel the meeting tomorrow", "reschedule the dentist to Friday at 9 am", "mark call Ana as done". It shows you the event and asks before changing it, and **Undo** puts it back. Events with guests are left to Calendar, so nobody gets a surprise notice.
+**Nusy looks after your calendar.** "Cancel tomorrow's meeting", "move the dentist to Friday at 9 am", "mark call Ana as done". It shows you the event and asks before changing it, and **Undo** puts it back. Events with guests are left to Calendar, so nobody gets a surprise notice.
 
 **Also:**
 
 - **Pages in your order.** Line up Music, Files, Agents and Shortcuts in **Settings → General**.
 - **Legible over any cover.** A bright cover steps back so the text on it stays readable.
-- **It understands more of how you talk.** "Schedule a meeting tomorrow from 3 to 4 pm" keeps its end time, and "70 inches in cm", "keep awake for 1 hour" and "alarm 7:30" do what they say.
+- **It understands more of how you talk.** "Schedule a meeting tomorrow from 3 to 4 pm" keeps its end time, and "70 inches in cm", "keep awake for an hour" and "alarm 7:30" do what they say.
 - **Sums you can trust.** Thousands and percentages are read right: 200 minus 15% is 170.
 - **Fixes** in ZIPs with repeated names, links typed with capitals and lyrics from another version of the song.
 

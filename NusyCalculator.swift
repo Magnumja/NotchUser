@@ -38,13 +38,13 @@ enum NusyCalculator {
             text = text.replacingOccurrences(of: pattern, with: symbol, options: .regularExpression)
         }
         text = text.replacingOccurrences(of: #"(?<=\d)\s*x\s*(?=[\d(])"#, with: " * ", options: .regularExpression)
-        let phrases = [("por cento", "%"), ("multiplicado por", "*"), ("multiplicada por", "*"),
+        let phrases = [("por cento", "%"), ("por ciento", "%"), ("percent", "%"), ("multiplicado por", "*"), ("multiplicada por", "*"),
                        ("dividido por", "/"), ("dividida por", "/"), ("dividido", "/"), ("divided by", "/"), ("times", "*"), ("plus", "+"), ("minus", "-"),
                        ("vezes", "*"), ("por", "*"), ("mais", "+"), ("menos", "-"), ("sobre", "/"), ("x", "*")]
         for (word, symbol) in phrases {
             text = text.replacingOccurrences(of: "\\b" + word + "\\b", with: " " + symbol + " ", options: .regularExpression)
         }
-        text = text.replacingOccurrences(of: #"%\s*de\b"#, with: "% * ", options: .regularExpression)
+        text = text.replacingOccurrences(of: #"%\s*(?:de|of)\b"#, with: "% * ", options: .regularExpression)
         let values: [String: Int] = ["zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4,
             "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12,
             "treze": 13, "catorze": 14, "quatorze": 14, "quinze": 15, "dezesseis": 16, "dezessete": 17,

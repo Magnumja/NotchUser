@@ -91,6 +91,8 @@ O notch é um espaço morto no meio da barra de menus. O NotchUser transforma el
 
 ## Novidades da 1.13
 
+**1.13.1:** "Entra na reunião" nunca deixa o convite de um desconhecido passar na frente da sua reunião. O que você ainda não respondeu aparece antes, com o e-mail de quem enviou e o que ele abre, e só entra com o seu clique. A Nusy também entende mais frases em inglês e espanhol.
+
 **Sua reunião a um clique.** Quando o evento tem link do Meet, Zoom, Teams, Webex ou FaceTime, o aviso antes dele vem com um botão **Entrar**, e o notch fechado conta os últimos 10 minutos. Ou diga pra Nusy "entra na reunião".
 
 **A Nusy cuida da sua agenda.** "Cancela a reunião de amanhã", "remarca o dentista pra sexta às 9h", "marca comprar pão como feito". Ela mostra o evento e pergunta antes de mudar, e o **Desfazer** traz de volta. Eventos com convidados ficam pro Calendário, pra ninguém receber um aviso de surpresa.

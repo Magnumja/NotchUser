@@ -55,7 +55,7 @@ enum NusyCommandIntent: Equatable {
         if !money, folded.hasPrefix("converter ") || folded.hasPrefix("converta ") || folded.hasPrefix("converte ") { return .unsupported }
         if ["ajuda", "help", "exemplos", "o que posso pedir", "o que voce faz", "como usar", "ayuda"].contains(folded) { return .help }
         if folded.range(of: #"^(?:(?:da|dar|de)\s+(?:o\s+)?play|play|toca|tocar|reproduz|reproduzir|retoma|retomar|continua|continuar)\s+(?:a\s+musica\s+)?(?:(?:no|o|on|en)\s+)?spotify$"#, options: .regularExpression) != nil { return .spotifyPlay }
-        if let math = capture(text, #"^(?:calcula|calcular|calcule|quanto [eé] que [eé]|quanto [eé]|fa[çc]a uma conta(?: de)?|faz uma conta(?: de)?|calcule a conta(?: de)?)\s+(.+)$"#), !folded.hasPrefix("quanto") || NusyAIPlan.isArithmetic(math) { return .calculate(math) }
+        if let math = capture(text, #"^(?:calcula|calcular|calcule|quanto [eé] que [eé]|quanto [eé]|fa[çc]a uma conta(?: de)?|faz uma conta(?: de)?|calcule a conta(?: de)?|calculate|what(?:['’]s| is)|how much is)\s+(.+)$"#), !["quanto", "what", "how"].contains(where: folded.hasPrefix) || NusyAIPlan.isArithmetic(math) { return .calculate(math) }
         if folded.range(of: #"^[0-9\s.,()+*/%×÷−xX^√²³-]+$"#, options: .regularExpression) != nil,
            folded.contains(where: \.isNumber), folded.contains(where: { "+-*/%×÷−xX^√²³".contains($0) }) { return .calculate(text) }
         // "200 menos 15%", "12 vezes 8": the whole of it, nothing else around.

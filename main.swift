@@ -13204,7 +13204,7 @@ enum CommandReader {
             }
         }
         // Keep awake
-        if let rest = split(t, ["manter acordado", "mantem acordado", "mantem o mac acordado", "manter o mac acordado", "keep the mac awake", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
+        if let rest = split(t, ["manter acordado", "mantem acordado", "mantem o mac acordado", "manter o mac acordado", "keep the mac awake", "keep my mac awake", "stay awake", "manten el mac despierto", "mantener el mac despierto", "manten despierto", "acordado", "cafe", "awake", "keep awake", "cafeina", "despierto"]) {
             let secs = rest.isEmpty ? nil : NusyDeviceIntent.awake(rest, length: duration)
             // A length that wasn't understood must not become "until I turn it off".
             guard rest.isEmpty || secs != nil else { return nil }

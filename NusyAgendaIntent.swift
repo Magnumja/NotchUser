@@ -427,7 +427,7 @@ extension NusyAgendaIntent {
     }
 
     private static let meetings = "reuniao|reunioes|compromisso|evento|call|chamada|videochamada|meeting|appointment|event|reunion|cita|llamada|videollamada"
-    private static let nouns = "(?:" + meetings + "|consulta|aula|encontro|entrevista|almoco|jantar|dentista|medico|class|lunch|dinner|interview|clase)"
+    private static let nouns = "(?:" + meetings + "|consulta|aula|encontro|entrevista|almoco|jantar|dentista|medico|class|lunch|dinner|interview|dentist|doctor|clase)"
     /// Things with a "cancel" of their own, or that aren't on a calendar.
     private static let others = #"^(?:lembretes?|alarme|despertador|timer|temporizador|cronometro|rotina|musica|playlist|download|arquivo|pasta|volume|idioma|reminder|alarm|routine|song|file|folder|recordatorio)\b"#
 
@@ -476,30 +476,50 @@ extension NusyAgendaIntent {
         return nil
     }
 
-    fileprivate static func change(_ text: String, _ now: Date, _ c: Calendar) -> Self? {
-        let t = fold(text)
+    /// "Tomorrow's meeting", "my 3 pm meeting": when it is comes first in English, and goes to the end here.
+    private static func whenLast(_ text: String) -> String {
+        let days = "today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+        let head = #"^(\w+ )(?:the |my )?"#, tail = #" (.+?)((?: back)? (?:to|by|until|till) .+| back .+)?$"#
+        for (when, joint) in [("(" + days + ")['’]s", " "), (#"(\d{1,2}(?::\d{2})? ?(?:am|pm))"#, " at ")] {
+            guard let r = try? NSRegularExpression(pattern: head + when + tail, options: [.caseInsensitive]) else { continue }
+            let all = NSRange(text.startIndex..., in: text)
+            if r.firstMatch(in: text, range: all) != nil { return r.stringByReplacingMatches(in: text, range: all, withTemplate: "$1$3" + joint + "$2$4") }
+        }
+        return text
+    }
+
+    fileprivate static func change(_ said: String, _ now: Date, _ c: Calendar) -> Self? {
+        let text = whenLast(said), t = fold(text)
         guard t.count == text.count else { return nil }
         let article = #"(?:(?:o|a|os|as|meu|minha|the|my|el|la|mi)\s+)?"#
+        // "My dentist appointment", "the team meeting": in English the word that says what it is comes last.
+        let english = #"(?:[a-z]+ ){1,2}(?:meeting|appointment|interview|class|lunch|dinner)"#
+        let known = "^" + article + "(?:" + nouns + "|" + english + #")(?=\s|$)"#
         func after(_ head: String) -> String { String(text.dropFirst(head.count)) }
         if let m = matches(t, #"^(?:(desmarca|desmarcar|desmarque)|(cancela|cancelar|cancele|cancel)|(?:apaga|apagar|apague|exclui|excluir|remove|remover|delete|elimina|borra))\s+"#) {
             guard let w = which(after(m[0]), now, c) else { return nil }
-            let named = matches(fold(after(m[0])), "^" + article + nouns + #"(?=\s|$)"#) != nil
+            let named = matches(fold(after(m[0])), known) != nil
             // "Cancela a assinatura" isn't about the calendar; "cancela o futebol de sexta" is.
             return named || !m[1].isEmpty || !m[2].isEmpty && (w.day != nil || w.minutes != nil) ? .cancelEvent(w) : nil
         }
-        guard let m = matches(t, #"^(?:(adia|adiar|adie|remarca|remarcar|remarque|reagenda|reagendar|antecipa|antecipar|antecipe|reschedule|postpone|pospone|aplaza)|muda|mudar|mude|move|mover|passa|passar|transfere|transferir|cambia|mueve)\s+"#) else { return nil }
+        guard let m = matches(t, #"^(?:(adia|adiar|adie|remarca|remarcar|remarque|reagenda|reagendar|antecipa|antecipar|antecipe|reschedule|postpone|pospone|aplaza|delay)|push|muda|mudar|mude|move|mover|passa|passar|transfere|transferir|cambia|mueve)\s+"#) else { return nil }
         let rest = after(m[0]), r = fold(rest), strong = !m[1].isEmpty
-        let named = matches(r, "^" + article + nouns + #"(?=\s|$)"#) != nil
+        let named = matches(r, known) != nil
         // "Em 30 minutos", "por uma hora": so much later, or sooner.
         let length = "(?:(meia hora|half an hour|media hora)|(" + n + #")\s*(minutos?|mins?|minutes?|horas?|hours?|h|dias?|days?|semanas?|weeks?))"#
-        for (pattern, first) in [(#"^(.+?)\s+(?:em|por|for|by|en)\s+"# + length + "$", false), (#"^(?:(?:em|por|for|by|en)\s+)?"# + length + #"\s+(.+)$"#, true)] {
-            guard strong, let k = matches(r, pattern) else { continue }
+        // "Postpone the meeting an hour": only when no word before it leads to an hour ("para as 16h") or belongs to the name.
+        let bare = "^(" + article + #"(?:(?!(?:para|pra|pro|to|until|till|hasta|al?|as|las|at|das|de|da|do|of|back)\s)\S+\s+)+?)(?:back\s+)?"#
+        for (pattern, first) in [(#"^(.+?)\s+(?:back\s+)?(?:em|por|for|by|en)\s+"# + length + "$", false), (bare + length + "$", false), (#"^(?:(?:em|por|for|by|en)\s+)?"# + length + #"\s+(.+)$"#, true)] {
+            guard strong || named && t.hasPrefix("push "), let k = matches(r, pattern) else { continue }
             let half = k[first ? 1 : 2], count = k[first ? 2 : 3], unit = k[first ? 3 : 4], name = k[first ? 4 : 1]
             let minutes = !half.isEmpty ? 30 : (number(count) ?? 0) * (unit.hasPrefix("m") ? 1 : unit.hasPrefix("h") ? 60 : unit.hasPrefix("d") ? 1440 : 7 * 1440)
             guard minutes > 0, let w = which(first ? String(rest.suffix(name.count)) : String(rest.prefix(name.count)), now, c) else { continue }
             return .moveEvent(w, Move(shift: m[1].hasPrefix("antecip") ? -minutes : minutes))
         }
-        if let k = matches(r, #"^(.+)\s+(?:para|pra|pro|to|until|till|hasta)\s+(.+)$"#), let to = destination(String(rest.suffix(k[2].count)), now, c) {
+        // "Mueve la reunión al viernes", "a las 16": in Spanish an "a" is enough.
+        let k = matches(r, #"^(.+)\s+(?:para|pra|pro|(?:back )?to|until|till|hasta)\s+(.+)$"#)
+            ?? (matches(t, "^(?:pospone|aplaza|cambia|mueve) ") == nil ? nil : matches(r, #"^(.+?)\s+(?:al\s+|(?=a las? \d))(.+)$"#))
+        if let k, let to = destination(String(rest.suffix(k[2].count)), now, c) {
             guard let w = which(String(rest.prefix(k[1].count)), now, c), named || strong else { return nil }
             return .moveEvent(w, to)
         }

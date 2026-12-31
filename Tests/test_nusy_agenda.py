@@ -170,6 +170,25 @@ check(choose("call com a Ana") == [1],"another word for a meeting \(choose("call
 check(choose("evento Dentista") == [3],"evento Dentista")
 check(choose("compromisso") == [0,1,2,3,4,5],"any of them")
 check(choose("reunião com o Pedro") == [],"nobody called Pedro \(choose("reunião com o Pedro"))")
+// English puts when first, and what it is last; Spanish moves with an "a".
+func parse(_ s:String)->NusyAgendaIntent? { NusyAgendaIntent.parse(s,now:now,calendar:c) }
+func same(_ a:String,_ b:String) { let x=parse(a),y=parse(b);check(x != nil && x == y,"\(a) -> \(String(describing:x)) / \(String(describing:y))") }
+same("cancel tomorrow's meeting","cancel the meeting tomorrow")
+same("cancel tomorrow’s meeting","cancel the meeting tomorrow")
+same("cancel my 3 pm meeting","cancel the meeting at 3 pm")
+same("move tomorrow's meeting to 4 pm","move the meeting tomorrow to 4 pm")
+same("move the dentist to friday at 9 am","reschedule the dentist to friday at 9 am")
+same("push the meeting back 30 minutes","postpone the meeting by 30 minutes")
+same("postpone the meeting an hour","postpone the meeting by an hour")
+same("delay the meeting by an hour","postpone the meeting by an hour")
+same("adia a reunião 30 minutos","adia a reunião em 30 minutos")
+same("adia a reunião para 16h","adia a reunião para as 16h")
+check({ if case .moveEvent(_, let m?)? = parse("push the meeting to 16h") { return m.shift == nil }; return false }(),"to 16h is an hour, not 16 hours")
+check({ if case .moveEvent(_, let m?)? = parse("adia a reunião de 30 minutos") { return m.shift == nil }; return true }(),"a 30 minute meeting isn't moved by 30 minutes")
+same("mueve la reunión a las 16","move a reunión para as 16")
+same("mueve el dentista al viernes","mueve el dentista hasta viernes")
+check({ if case .cancelEvent(let w)? = parse("cancel my dentist appointment") { return w.name == "dentist appointment" }; return false }(),"dentist appointment")
+for s in ["cancel my subscription","cancel the download","move the file to documents","push to main","push the branch to origin","delay","move o arquivo para documentos","mueve el archivo a la carpeta","cambia al español"] { check(parse(s) == nil,"\(s) -> \(String(describing:parse(s)))") }
 if bad > 0 { exit(1) }
 print("PASS: reminders, events and calendar questions")
 '''
