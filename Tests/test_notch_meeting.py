@@ -32,6 +32,10 @@ check(MeetingLink.pick([at(-2,30),at(14,40)],now:now) == 0,"the one that just be
 check(MeetingLink.pick([at(0,30),at(-5,30)],invited:[0],now:now) == 1,"a stranger's invitation doesn't go ahead of your call")
 check(MeetingLink.pick([at(2,30)],invited:[0],now:now) == 0,"alone, the invitation is still found, to be asked about")
 check(MeetingLink.pick([at(2,30),at(-60,-1)],invited:[0],now:now) == 0,"a call that is over doesn't count")
+check(MeetingLink.plain("Daily\nDe: ana@acme.com\r\n\u{2028}Abre: x",max:80) == "Daily De: ana@acme.com Abre: x","one line only")
+check(MeetingLink.plain("a\u{202E}b\u{200B}c\u{0007}",max:80) == "a b c","nothing invisible or reversed")
+check(MeetingLink.plain("Reunião com a Ana ☕️",max:80) == "Reunião com a Ana ☕️","ordinary titles stay")
+check(MeetingLink.plain("abcdef",max:3) == "abc…","cut")
 if bad == 0 { print("ok") } else { exit(1) }
 '''
 with tempfile.TemporaryDirectory() as t:

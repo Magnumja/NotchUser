@@ -41,6 +41,19 @@ enum MeetingLink {
             .min { abs(calls[$0].start.timeIntervalSince(now)) < abs(calls[$1].start.timeIntervalSince(now)) }
     }
 
+    /// Words written by whoever sent the invitation, kept to one line of their own: no line breaks, nothing
+    /// invisible and nothing that turns the text around, so they can't pass for the lines the app writes.
+    static func plain(_ text: String, max: Int) -> String {
+        let kept = text.unicodeScalars.map { u -> Character in
+            switch u.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate, .unassigned: return " "
+            default: return Character(u)
+            }
+        }
+        let line = String(kept).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return line.count > max ? String(line.prefix(max)) + "…" : line
+    }
+
     /// Whole minutes left until the start, rounded up so "1 min" means it is about to begin; nil once it has.
     static func minutesLeft(until start: Date, now: Date) -> Int? {
         let s = start.timeIntervalSince(now)

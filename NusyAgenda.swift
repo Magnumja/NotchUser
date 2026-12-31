@@ -68,7 +68,7 @@ enum NusyAgenda {
                     }
                     // An invitation you haven't answered may come from a stranger: seen first, opened only by the button.
                     if c.unanswered {
-                        let title = L("joinUnanswered"), detail = ([String(c.title.prefix(80)), c.from, url.host].compactMap { $0 }).joined(separator: "\n")
+                        let title = L("joinUnanswered"), detail = ["“" + MeetingLink.plain(c.title, max: 60) + "”", c.from.map { L("joinFrom", $0) }, L("joinOpens", url.host ?? "")].compactMap { $0 }.joined(separator: "\n")
                         done(.init(icon: "video", title: title, detail: detail, ok: true), false)
                         guard NusyBubble.shared.isPresented, NusyBubble.shared.displayedText == title + "\n" + detail else { return }
                         return NusyBubble.shared.offer([
@@ -380,7 +380,14 @@ enum NusyAgenda {
     private static func soon(_ e: EKEvent) -> UpcomingEvent.Soon {
         .init(id: key(e), title: e.title ?? L("agendaRead"), start: e.startDate, end: e.endDate,
               color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e),
-              unanswered: unanswered(e), from: e.organizer?.name.map { String($0.prefix(60)) })
+              unanswered: unanswered(e), from: e.organizer.flatMap(sender))
+    }
+    /// The address, not the name: the name is whatever the sender typed.
+    private static func sender(_ p: EKParticipant) -> String? {
+        let url = p.url.absoluteString
+        let address = url.lowercased().hasPrefix("mailto:") ? String(url.dropFirst(7)) : p.name ?? ""
+        let line = MeetingLink.plain(address.removingPercentEncoding ?? address, max: 60)
+        return line.isEmpty ? nil : line
     }
     /// Someone else's event that you haven't said yes or maybe to.
     private static func unanswered(_ e: EKEvent) -> Bool {
