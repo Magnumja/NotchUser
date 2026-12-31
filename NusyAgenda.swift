@@ -61,11 +61,23 @@ enum NusyAgenda {
                 return (.init(icon: "calendar", title: e.title ?? "", detail: spoken(.init(date: e.startDate, hasTime: true)), ok: true), false)
             }
         case .join:
-            return later(L("cmd.joinCall"), icon: "video", needs: .event) {
-                guard let c = call(at: Date()), let url = c.link, UpcomingEvent.open(url) else {
-                    return (.init(icon: "video", title: L("agendaNoCall"), detail: nil, ok: false), false)
+            return NotchCommand(title: L("cmd.joinCall"), icon: "video", answers: true, completionIsDeferred: true) {
+                begin("video", .event) { done in
+                    guard let c = call(at: Date()), let url = c.link else {
+                        return done(.init(icon: "video", title: L("agendaNoCall"), detail: nil, ok: false), false)
+                    }
+                    // An invitation you haven't answered may come from a stranger: seen first, opened only by the button.
+                    if c.unanswered {
+                        let title = L("joinUnanswered"), detail = ([String(c.title.prefix(80)), c.from, url.host].compactMap { $0 }).joined(separator: "\n")
+                        done(.init(icon: "video", title: title, detail: detail, ok: true), false)
+                        guard NusyBubble.shared.isPresented, NusyBubble.shared.displayedText == title + "\n" + detail else { return }
+                        return NusyBubble.shared.offer([
+                            NusyAction(kind: .confirm, title: L("joinCall")) { UpcomingEvent.open(url); NusyBubble.shared.dismiss("button") },
+                            NusyAction(kind: .cancel, title: L("actCancel")) { NusyBubble.shared.dismiss("button") }], wait: 20)
+                    }
+                    guard UpcomingEvent.open(url) else { return done(.init(icon: "video", title: L("agendaNoCall"), detail: nil, ok: false), false) }
+                    done(.init(icon: "video.fill", title: L("joiningCall"), detail: c.title, ok: true), false)
                 }
-                return (.init(icon: "video.fill", title: L("joiningCall"), detail: c.title, ok: true), false)
             }
         case .cancelEvent(let which): return change(which, nil)
         case .moveEvent(let which, let move?): return change(which, move)
@@ -362,11 +374,18 @@ enum NusyAgenda {
     /// The call that is on now or starts within a quarter of an hour: joining late is still joining.
     static func call(at now: Date) -> UpcomingEvent.Soon? {
         let calls = events(now, now.addingTimeInterval(15 * 60)).filter { !$0.isAllDay && link($0) != nil }
-        return MeetingLink.pick(calls.map { ($0.startDate, $0.endDate) }, now: now).map { soon(calls[$0]) }
+        let invited = Set(calls.indices.filter { unanswered(calls[$0]) })
+        return MeetingLink.pick(calls.map { ($0.startDate, $0.endDate) }, invited: invited, now: now).map { soon(calls[$0]) }
     }
     private static func soon(_ e: EKEvent) -> UpcomingEvent.Soon {
         .init(id: key(e), title: e.title ?? L("agendaRead"), start: e.startDate, end: e.endDate,
-              color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e))
+              color: e.calendar?.color.map { Color(nsColor: $0) }, link: link(e),
+              unanswered: unanswered(e), from: e.organizer?.name.map { String($0.prefix(60)) })
+    }
+    /// Someone else's event that you haven't said yes or maybe to.
+    private static func unanswered(_ e: EKEvent) -> Bool {
+        guard let organizer = e.organizer, !organizer.isCurrentUser else { return false }
+        return !(e.attendees?.contains { $0.isCurrentUser && [.accepted, .tentative].contains($0.participantStatus) } ?? false)
     }
     private static func link(_ e: EKEvent) -> URL? { MeetingLink.find(in: [e.url?.absoluteString, e.location, e.notes]) }
     /// A repeating event has one identifier for all its days: the start tells them apart.
@@ -427,6 +446,8 @@ final class UpcomingEvent: ObservableObject {
         let end: Date
         let color: Color?
         let link: URL?
+        var unanswered = false
+        var from: String?
     }
     @Published private(set) var soon: Soon?
     /// The call that can be joined, also after it began.

@@ -1035,6 +1035,7 @@ enum Strings {
         "agendaNoSuchReminder": ["en": "No open reminder called “%@”.", "pt": "Não achei um lembrete aberto chamado “%@”.", "es": "No encontré un recordatorio abierto llamado “%@”."],
         "agendaWhichReminder": ["en": "Which one? Say its full name.", "pt": "Qual deles? Diga o nome completo.", "es": "¿Cuál? Di su nombre completo."],
         "cmd.joinCall": ["en": "Join the call", "pt": "Entrar na reunião", "es": "Entrar a la reunión"],
+        "joinUnanswered": ["en": "You haven't answered this invitation. Join anyway?", "pt": "Você ainda não respondeu a este convite. Entrar mesmo assim?", "es": "Aún no has respondido a esta invitación. ¿Entrar igualmente?"],
         "joiningCall": ["en": "Opening the call", "pt": "Abrindo a reunião", "es": "Abriendo la reunión"],
         "agendaNoCall": ["en": "No call on now or in the next 15 minutes.", "pt": "Nenhuma reunião com link agora nem nos próximos 15 minutos.", "es": "Ninguna reunión con enlace ahora ni en los próximos 15 minutos."],
         "joinCall": ["en": "Join", "pt": "Entrar", "es": "Unirse"],

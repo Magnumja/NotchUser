@@ -29,6 +29,9 @@ check(MeetingLink.pick([at(-60,-1)],now:now) == nil,"over")
 check(MeetingLink.pick([at(20,50)],now:now) == nil,"too early")
 check(MeetingLink.pick([at(-55,5),at(3,30)],now:now) == 1,"the one about to start, not the one ending")
 check(MeetingLink.pick([at(-2,30),at(14,40)],now:now) == 0,"the one that just began")
+check(MeetingLink.pick([at(0,30),at(-5,30)],invited:[0],now:now) == 1,"a stranger's invitation doesn't go ahead of your call")
+check(MeetingLink.pick([at(2,30)],invited:[0],now:now) == 0,"alone, the invitation is still found, to be asked about")
+check(MeetingLink.pick([at(2,30),at(-60,-1)],invited:[0],now:now) == 0,"a call that is over doesn't count")
 if bad == 0 { print("ok") } else { exit(1) }
 '''
 with tempfile.TemporaryDirectory() as t:

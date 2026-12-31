@@ -33,8 +33,11 @@ enum MeetingLink {
     }
 
     /// Which call "join" means: not over yet, and already on or about to be; of those, the one whose start is nearest.
-    static func pick(_ calls: [(start: Date, end: Date)], now: Date) -> Int? {
-        calls.indices.filter { calls[$0].end > now && calls[$0].start <= now.addingTimeInterval(15 * 60) }
+    /// `invited` are invitations not answered yet. Anyone can send one, so it never goes ahead of a call that is yours.
+    static func pick(_ calls: [(start: Date, end: Date)], invited: Set<Int> = [], now: Date) -> Int? {
+        let on = calls.indices.filter { calls[$0].end > now && calls[$0].start <= now.addingTimeInterval(15 * 60) }
+        let yours = on.filter { !invited.contains($0) }
+        return (yours.isEmpty ? on : yours)
             .min { abs(calls[$0].start.timeIntervalSince(now)) < abs(calls[$1].start.timeIntervalSince(now)) }
     }
 
