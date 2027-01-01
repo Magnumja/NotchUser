@@ -37,6 +37,17 @@ check(PlayerLayout.stored(again.string(forKey: PlayerLayout.key)) == .studio, "a
 UserDefaults().removePersistentDomain(forName: suite)
 check(Set(PlayerLayout.allCases.map(\.rawValue)) == ["studio", "cinematic", "classic"], "three layouts")
 
+// What Spotify sends at a pause: no cover, then the same one. It must neither fade in again nor be let go later.
+var k = CoverKeeper()
+check(k.arrived("a"), "the first cover shows")
+var ask = k.gone()
+check(!k.arrived("a"), "the same cover again is not a new one")
+check(!k.expired(ask), "it came back: it stays")
+ask = k.gone(); check(k.arrived("b"), "the next song's cover shows"); check(!k.expired(ask), "and stays")
+let first = k.gone(), second = k.gone()
+check(!k.expired(first) && k.expired(second), "a song without a cover: the old one goes, once")
+check(k.arrived("b"), "and can come back")
+
 // Heights: the classic one keeps its 124; the others fit what they draw.
 check(PlayerLayout.classic.mediaHeight == 124, "classic height unchanged")
 check(PlayerLayout.studio.mediaHeight >= PlayerLayout.studioCover + 12, "Studio holds its cover with air")

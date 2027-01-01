@@ -21,6 +21,12 @@ for text in ["abrir o YouTube e pesquisar por aulas de violão", "pesquisar aula
  check(NusyCommandIntent.parse(text) == .youtubeSearch("aulas de violão"), "YouTube: " + text)
 }
 check(NusyCommandIntent.parse("abrir YouTube") == .openYouTube, "open YouTube")
+check(NusyCommandIntent.parse("abre o YouTube Music") == .youtubeMusic(nil), "open YouTube Music")
+check(NusyCommandIntent.parse("toca Djavan no YouTube Music") == .youtubeMusic("Djavan"), "play on YouTube Music")
+check(NusyCommandIntent.parse("play Ride on YouTube Music") == .youtubeMusic("Ride"), "play on YouTube Music, in English")
+check(NusyCommandIntent.parse("pesquisa Tom Jobim no youtube music") == .youtubeMusic("Tom Jobim"), "search YouTube Music")
+check(NusyCommandIntent.parse("pesquisa Tom Jobim no youtube") == .youtubeSearch("Tom Jobim"), "YouTube itself is still YouTube")
+check(NusyCommandIntent.youtubeMusicURL("A&B c").absoluteString == "https://music.youtube.com/search?q=A%26B%20c", "the song's name stays inside the address")
 check(NusyCommandIntent.parse("pesquise no Google por café & pão") == .webSearch("café & pão"), "Google natural location")
 func mus(_ q: String, _ k: NusyCommandIntent.Music.Kind, _ o: Bool = false) -> NusyCommandIntent { .music(.init(query: q, kind: k, opens: o)) }
 for (t, w) in [("quero que abra o spotfy e toque musicas do the weeknd", mus("the weeknd", .artist, true)), ("quero que abra o Spotify e toque músicas do The Weeknd", mus("The Weeknd", .artist, true)), ("Nusy, abre o spotify e toca the weeknd", mus("the weeknd", .any, true)),

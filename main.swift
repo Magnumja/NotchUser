@@ -174,6 +174,10 @@ final class Settings: ObservableObject {
     @Published var magnetism: Bool { didSet { d.set(magnetism, forKey: "magnetism") } }
     /// Something in full screen (a film, a game) on the notch's display: the closed notch is only black.
     @Published var quietInFullscreen: Bool { didSet { d.set(quietInFullscreen, forKey: "quietInFullscreen") } }
+    /// Put away by hand: the closed notch is only black, as in full screen, until it's brought back.
+    @Published var minimized: Bool { didSet { d.set(minimized, forKey: "minimized") } }
+    /// The pointer alone doesn't open the notch: a click on it does.
+    @Published var openOnClick: Bool { didSet { d.set(openOnClick, forKey: "openOnClick") } }
     /// Size of the open notch, 0.85 ... 1.25 (the closed one always matches the hardware).
     @Published var notchScale: Double { didSet { d.set(notchScale, forKey: "notchScale") } }
     /// Width of the pieces that stick out of the closed notch, 0.7 ... 1.6.
@@ -291,6 +295,8 @@ final class Settings: ObservableObject {
         motionSpeed = d.object(forKey: "motionSpeed") as? Double ?? 1
         magnetism = d.object(forKey: "magnetism") as? Bool ?? true
         quietInFullscreen = d.object(forKey: "quietInFullscreen") as? Bool ?? true
+        minimized = d.bool(forKey: "minimized")
+        openOnClick = d.bool(forKey: "openOnClick")
         notchScale = d.object(forKey: "notchScale") as? Double ?? 1
         sideScale = d.object(forKey: "sideScale") as? Double ?? 1
         gesturesEnabled = d.bool(forKey: "gesturesEnabled")
@@ -751,6 +757,8 @@ enum Strings {
         "teachKnown": ["en": "%ld ways learned", "pt": "%ld jeitos aprendidos", "es": "%ld formas aprendidas"],
         "teachForget": ["en": "Forget all", "pt": "Esquecer todos", "es": "Olvidar todas"],
         "youtubeSearchCommand": ["en": "Search YouTube for %@", "pt": "Pesquisar %@ no YouTube", "es": "Buscar %@ en YouTube"],
+        "ytMusicSearch": ["en": "Search YouTube Music for %@", "pt": "Buscar %@ no YouTube Music", "es": "Buscar %@ en YouTube Music"],
+        "ytMusicOpened": ["en": "Opened in YouTube Music. Pick it there to play.", "pt": "Aberto no YouTube Music. Escolha lá para tocar.", "es": "Abierto en YouTube Music. Elígelo ahí para reproducir."],
         "youtubeSearchOpened": ["en": "YouTube search opened.", "pt": "Pesquisa aberta no YouTube.", "es": "Búsqueda abierta en YouTube."],
         "mathCommand": ["en": "Calculate %@", "pt": "Calcular %@", "es": "Calcular %@"],
         "mathZero": ["en": "You cannot divide by zero.", "pt": "Não dá para dividir por zero.", "es": "No se puede dividir por cero."],
@@ -1237,6 +1245,17 @@ enum Strings {
         "quietInFullscreenHint": ["en": "Closed, the notch goes all black. Hovering still opens it.",
                                   "pt": "Fechado, o notch fica todo preto. Passar o mouse ainda abre.",
                                   "es": "Cerrado, el notch queda todo negro. Pasar el ratón aún lo abre."],
+        "minimize": ["en": "Minimize the notch", "pt": "Minimizar o notch", "es": "Minimizar el notch"],
+        "minimizeOff": ["en": "Show everything in the notch again", "pt": "Mostrar tudo no notch de novo", "es": "Mostrar todo en el notch otra vez"],
+        "minimizeHint": ["en": "It hides in the black of the camera and appears when you move the mouse there. Notices, like an agent's request, still show.",
+                         "pt": "Ele se esconde no preto da câmera e aparece quando você leva o mouse até lá. Avisos, como o pedido de um agente, ainda aparecem.",
+                         "es": "Se esconde en el negro de la cámara y aparece cuando llevas el ratón hasta ahí. Los avisos, como la petición de un agente, aún aparecen."],
+        "openOnClick": ["en": "Open only with a click", "pt": "Abrir só com clique", "es": "Abrir solo con un clic"],
+        "openOnClickHint": ["en": "Moving the mouse over the notch doesn't open it: click it to open.",
+                            "pt": "Passar o mouse no notch não abre: clique nele para abrir.",
+                            "es": "Pasar el ratón por el notch no lo abre: haz clic en él para abrirlo."],
+        "notchShows": ["en": "How the notch shows", "pt": "Como o notch aparece", "es": "Cómo aparece el notch"],
+        "openNotch": ["en": "Open the notch", "pt": "Abrir o notch", "es": "Abrir el notch"],
         "moveUp": ["en": "Move up", "pt": "Mover para cima", "es": "Subir"],
         "moveDown": ["en": "Move down", "pt": "Mover para baixo", "es": "Bajar"],
         "magnetism": ["en": "The notch leans toward the cursor as it gets close", "pt": "O notch se estica na direção do mouse quando ele chega perto",
@@ -1351,6 +1370,7 @@ struct Source {
     var trackURI: String?            // Spotify's own address of this song
     var saved: Bool?                 // in Liked Songs; nil until Spotify says
     var artwork: NSImage?
+    var cover = CoverKeeper()
     var accent: Color = .white
     var artRequested = ""            // AppleScript artwork already fetched for this track
     var lastSeen = Date()
@@ -1473,29 +1493,32 @@ final class NowPlaying: ObservableObject {
         if newTrack && hadTrack && id == selectedID { onTrackChange?() }
     }
 
-    private func setArtwork(_ id: String, _ img: NSImage?, accent: Color? = nil) {
-        guard let s = sources[id] else { return }
-        guard let img else {
+    private typealias Cover = (image: NSImage, accent: Color, bytes: String)
+    private func setArtwork(_ id: String, _ art: Cover?) {
+        guard var s = sources[id] else { return }
+        guard let art else {
             // Players report a new song first and its cover a moment later. Clearing right away
             // would flash the placeholder and a white glow in between, so the old cover and color
             // stay a little longer, and only go if no cover arrives for this song.
-            let track = s.title + "|" + s.artist
+            guard s.artwork != nil else { return }
+            let asked = s.cover.gone()
+            sources[id] = s
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                guard let self, let now = self.sources[id], now.title + "|" + now.artist == track,
-                      now.artwork === s.artwork, now.artwork != nil else { return }
-                self.sources[id]?.artwork = nil
-                self.sources[id]?.accent = .white   // the color was the old cover's
+                guard let self, var now = self.sources[id], now.cover.expired(asked) else { return }
+                now.artwork = nil
+                now.accent = .white   // the color was the old cover's
+                self.sources[id] = now
             }
             return
         }
-        sources[id]?.artwork = img
-        sources[id]?.accent = accent ?? averageColor(img)
+        if s.cover.arrived(art.bytes) { s.artwork = art.image; s.accent = art.accent }
+        sources[id] = s
     }
 
     /// Decoding a cover and finding its color takes a few milliseconds: not on the main thread.
-    private static func decode(_ data: Data?) -> (image: NSImage, accent: Color)? {
+    private static func decode(_ data: Data?) -> Cover? {
         guard let data, let img = NSImage(data: data) else { return nil }
-        return (img, averageColor(img))
+        return (img, averageColor(img), SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined())
     }
 
     private func remove(_ id: String) {
@@ -1621,7 +1644,9 @@ final class NowPlaying: ObservableObject {
                     DispatchQueue.main.async { [weak self] in
                         // Skipped ahead meanwhile: this cover belongs to a song that's gone.
                         guard let self, let now = self.sources[id], now.title + "|" + now.artist == track else { return }
-                        self.setArtwork(id, art?.image, accent: art?.accent)
+                        self.setArtwork(id, art)
+                        // Here already: no need to ask the player for it too.
+                        if art != nil { self.sources[id]?.artRequested = track }
                     }
                 }
             }
@@ -1771,8 +1796,8 @@ final class NowPlaying: ObservableObject {
         let done: (Data?) -> Void = { data in
             let art = Self.decode(data)
             DispatchQueue.main.async {
-                guard let art, let s = self.sources[p.bundleID], s.title + "|" + s.artist == trackKey else { return }
-                self.setArtwork(p.bundleID, art.image, accent: art.accent)
+                guard let s = self.sources[p.bundleID], s.title + "|" + s.artist == trackKey else { return }
+                self.setArtwork(p.bundleID, art)
             }
         }
         if p == .spotify, let u = URL(string: url), u.scheme == "https" {
@@ -5778,8 +5803,11 @@ final class NotchState: ObservableObject {
     @Published var lyricsMode = false
     /// The lyric line under the closed notch, and the width it needs.
     @Published var lyric: String?
-    /// Something fills this display in full screen: closed, the notch is just the hardware's black.
-    @Published var fullscreen = false
+    /// Minimized, or something fills this display in full screen: closed, the notch is just the hardware's black.
+    @Published var quiet = false
+    var onMinimize: (() -> Void)?
+    /// The closed notch was clicked.
+    var onOpen: (() -> Void)?
     var lyricWidth: CGFloat = 0
     static let lyricHeight: CGFloat = 22
     @Published var dragging = false      // a file is being dragged somewhere on screen
@@ -9539,11 +9567,7 @@ struct Artwork: View {
     var body: some View {
         ZStack {
             Color.white.opacity(0.1).overlay(Image(systemName: "music.note").foregroundColor(.white.opacity(0.5)))
-            if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
-                    .transition(.opacity)
-                    .id(ObjectIdentifier(image))
-            }
+            CoverFade(image: image)
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
@@ -9676,6 +9700,9 @@ enum NotchMenu {
             m.addItem(item(L("whatsNew"), "sparkles") { NSWorkspace.shared.open(update.page) })
             m.addItem(.separator())
         }
+        m.addItem(item(L("minimize"), "minus", on: settings.minimized) { [weak c] in c?.toggleMinimized() })
+        m.addItem(item(L("openOnClick"), "cursorarrow.click", on: settings.openOnClick) { settings.openOnClick.toggle() })
+        m.addItem(.separator())
         // Four groups, each with its name: what to do now, what's in the notch, Nusy, and how all of it is.
         m.addItem(.sectionHeader(title: L("menuNow")))
         if settings.commandBarEnabled {
@@ -10434,8 +10461,8 @@ struct NotchView: View {
     private var profile: MotionProfile { settings.effectiveMotion.profile(speed: settings.motionSpeed) }
 
     var body: some View {
-        // In full screen, closed, it is only the hardware's black: nothing beside the camera until hovered.
-        let extended = !ui.fullscreen && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
+        // Minimized or in full screen, closed, it is only the hardware's black: nothing beside the camera until hovered.
+        let extended = !ui.quiet && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         let closed = ui.closedSize(extended: extended)
         let conversing = ui.nusyReply != nil
         let isOpen = ui.expanded || conversing
@@ -10543,10 +10570,12 @@ struct NotchView: View {
         .modifier(NotchFrame(progress: isOpen ? 1 : 0, closed: closed, open: open, ooze: motion.ooze,
                              scale: conversing ? 1 : CGFloat(min(max(settings.notchScale, 0.85), Double(NotchState.maxScale))), glass: glass,
                              roundness: CGFloat(settings.roundness), waiting: activities.waiting, sweep: ui.sweep, sweepColor: ui.sweepColor,
-                             effects: !conversing && !(ui.fullscreen && !isOpen) && settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+                             effects: !conversing && !(ui.quiet && !isOpen) && settings.eventEffects && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion))
+        .simultaneousGesture(TapGesture().onEnded { ui.onOpen?() }, including: settings.openOnClick && !isOpen ? .all : .subviews)
+        .accessibilityAction(named: Text(L("openNotch"))) { ui.onOpen?() }
         // A ring spreads out of the notch when something arrives (Fluid and Lively).
         .background(alignment: .top) {
-            if motion.ripple && !ui.expanded && !conversing && !ui.fullscreen {
+            if motion.ripple && !ui.expanded && !conversing && !ui.quiet {
                 Ripple(trigger: ui.pulse, color: ui.pulseColor, size: closed)
             }
         }
@@ -10558,7 +10587,7 @@ struct NotchView: View {
                 .blur(radius: 3)
                 .offset(y: 2)
                 // A hint of light, not a smear over the window below.
-                .opacity(lifted && np.isPlaying && !ui.expanded && !conversing && !ui.fullscreen ? 0.35 : 0)
+                .opacity(lifted && np.isPlaying && !ui.expanded && !conversing && !ui.quiet ? 0.35 : 0)
                 .animation(.easeInOut(duration: 0.4), value: np.isPlaying)
                 .allowsHitTesting(false)
         }
@@ -11632,11 +11661,15 @@ struct NotchDrop: DropDelegate {
         .frame(height: ui.notchH)
     }
 
-    /// At the far end: the menu (also on a right click).
+    /// At the far end: putting the notch away (or bringing it back), and the menu (also on a right click).
     private var corner: some View {
-        CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
-            .padding(.trailing, NotchState.hPad - 6)
-            .frame(height: ui.notchH)
+        HStack(spacing: 0) {
+            CornerButton(symbol: settings.minimized ? "arrow.up.left.and.arrow.down.right" : "minus",
+                         help: L(settings.minimized ? "minimizeOff" : "minimize")) { ui.onMinimize?() }
+            CornerButton(symbol: "ellipsis", help: L("menuOpen")) { ui.onMenu?() }
+        }
+        .padding(.trailing, NotchState.hPad - 6)
+        .frame(height: ui.notchH)
     }
 
     private var ears: some View {
@@ -14267,6 +14300,14 @@ final class NotchController {
     }
     private var hadReply = false
     private var nusyAt = Date.distantPast
+    /// With "open only with a click": clicked, and not closed since.
+    private var clicked = false
+    private var wasInside = false
+    /// Put away, it closes at once, under the pointer too. Brought back, it stays open as it is.
+    func toggleMinimized() {
+        Settings.shared.minimized.toggle()
+        if Settings.shared.minimized { previewUntil = .distantPast; closeUntilMouseLeaves() }
+    }
     func closeUntilMouseLeaves() {
         heldShut = true
         peekUntil = .distantPast
@@ -14304,6 +14345,14 @@ final class NotchController {
                                                    activities: activities, mic: mic))
         host.menuProvider = { [weak self] in self.map { NotchMenu.build(for: $0, shelf: shelf) } }
         ui.onAsk = { [weak self] in self?.askNusy() }
+        ui.onMinimize = { [weak self] in self?.toggleMinimized() }
+        ui.onOpen = { [weak self] in
+            guard let self, !self.ui.expanded else { return }
+            self.clicked = true
+            self.heldShut = false
+            // Asked for without the pointer (VoiceOver): open for a while, as from the keyboard.
+            if !self.wasInside { self.keyOpenUntil = Date().addingTimeInterval(8) }
+        }
         ui.onShare = { [weak host] entries in
             guard !entries.isEmpty, let host, let window = host.window else { return }
             let payload: [Any] = entries.map { entry in
@@ -14502,9 +14551,12 @@ final class NotchController {
         if ui.scale != scale { ui.scale = scale }
         if ui.level != nil && Date() >= levelUntil { ui.level = nil }
 
-        let full = Settings.shared.quietInFullscreen && FullscreenWatch.shared.covered.contains(s.displayID)
-        if ui.fullscreen != full { ui.fullscreen = full }
-        let extended = !full && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
+        let byClick = Settings.shared.openOnClick
+        // Hidden and opened only by a click, it comes into sight under the pointer, to be clicked.
+        let quiet = (Settings.shared.minimized || Settings.shared.quietInFullscreen && FullscreenWatch.shared.covered.contains(s.displayID))
+            && !(byClick && wasInside && !heldShut)
+        if ui.quiet != quiet { ui.quiet = quiet }
+        let extended = !quiet && NotchState.isExtended(np: np, shelf: shelf, foco: foco, activities: activities, mic: mic)
         var sz = ui.size(extended: extended)
         if ui.expanded && ui.nusyReply == nil { sz = CGSize(width: sz.width * scale, height: sz.height * scale) }
         let rect = NSRect(x: s.frame.midX - sz.width / 2, y: s.frame.maxY - sz.height, width: sz.width, height: sz.height)
@@ -14521,6 +14573,7 @@ final class NotchController {
         let inside = ui.expanded
             ? NSRect(x: rect.minX - 8, y: rect.minY - 16, width: rect.width + 16, height: rect.height + 16).contains(mouse)
             : rect.contains(mouse)
+        wasInside = inside
         // Magnetism: how close the cursor is to the closed notch, in steps so it redraws rarely.
         var near: CGFloat = 0
         if !ui.expanded && Settings.shared.magnetism {
@@ -14571,7 +14624,9 @@ final class NotchController {
         if ui.nusyReply != nil { hadReply = true }
         else if hadReply { hadReply = false; heldShut = heldShut || (inside && !ui.expanded) }
         if heldShut && !inside && ui.nusyReply == nil { heldShut = false }
-        let want = (hovering && !heldShut) || dragNear || camera.asking || now < mirrorHoldUntil || now < toastUntil || now < previewUntil || now < keyOpenUntil
+        // A click that led nowhere (the pointer left first) isn't kept for the next visit.
+        if !inside && !ui.expanded { clicked = false }
+        let want = (hovering && !heldShut && (!byClick || ui.expanded || clicked)) || dragNear || camera.asking || now < mirrorHoldUntil || now < toastUntil || now < previewUntil || now < keyOpenUntil
             || (now < peekUntil && (np.hasMedia || foco.session != nil || !activities.items.isEmpty))
         // Dragging a file in needs the drop zone, not the mirror; nor is there one with the add-on off.
         if ui.mirrorOn && (fileDrag || !Settings.shared.mirrorEnabled) { ui.mirrorOn = false }
@@ -14581,6 +14636,7 @@ final class NotchController {
             if !want && ui.mirrorOn { ui.mirrorOn = false }
             // It opens next time on the page that was chosen last.
             if !want { ui.backToChosen() }
+            if !want { clicked = false }
             if !want { ui.planID = nil }
             // Closed, the order goes back to normal: next time a waiting request is at the top.
             if !want { ui.held = nil; ui.heldAsked = []; ui.incoming = [] }
@@ -14697,6 +14753,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.rebuild() }
         }
         np.onTrackChange = { [weak self] in
+            // Put away by hand, a new song is no reason to come back.
+            if Settings.shared.minimized { return }
             guard Settings.shared.peekOnTrackChange else {
                 self?.controllers.forEach { $0.bump() }
                 return

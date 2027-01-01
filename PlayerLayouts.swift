@@ -59,11 +59,7 @@ struct StudioCover: View {
             // No cover: the song's color on graphite, never an empty gray box.
             LinearGradient(colors: [accent.opacity(0.55), NotchInk.ember], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .overlay(Image(systemName: "music.note").font(.system(size: size * 0.3, weight: .semibold)).foregroundColor(.white.opacity(0.55)))
-            if let image {
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                    .transition(.opacity)
-                    .id(ObjectIdentifier(image))
-            }
+            CoverFade(image: image)
         }
         .frame(width: size, height: size)
         .clipShape(shape)
@@ -243,20 +239,30 @@ private struct DiscPress: ButtonStyle {
     }
 }
 
-/// Remembers which song a cover arrived for. Players keep the old cover for a moment after the song
-/// changes (to avoid a flash); the wide picture waits for the new one instead of showing the old artist.
-final class ArtOwner: ObservableObject {
-    private(set) var image: ObjectIdentifier?
-    private(set) var key = ""
-    func record(_ img: NSImage?, _ key: String) {
-        image = img.map(ObjectIdentifier.init)
-        self.key = key
-        objectWillChange.send()
+/// A cover that dissolves into the next one. The last cover stays underneath until the new one is all
+/// there: fading both at once let what's behind them (the "no cover" note) show through halfway.
+struct CoverFade: View {
+    var image: NSImage?
+    var duration: Double = 0.3
+    @StateObject private var under = Box<NSImage?>(nil)
+
+    var body: some View {
+        let id = image.map(ObjectIdentifier.init)
+        ZStack {
+            if let image {
+                if let last = under.value { picture(last) }
+                picture(image).transition(.opacity).id(ObjectIdentifier(image))
+            }
+        }
+        .animation(.easeInOut(duration: duration), value: id)
+        .task(id: id) {
+            guard let image else { under.value = nil; return }
+            try? await Task.sleep(nanoseconds: UInt64((duration + 0.2) * 1_000_000_000))
+            if !Task.isCancelled { under.value = image }
+        }
     }
-    /// A cover not seen before belongs to the song playing now; the one that was there belongs to its song.
-    func shows(_ img: NSImage?, for key: String) -> Bool {
-        guard let img else { return false }
-        return ObjectIdentifier(img) != image || self.key == key
+    private func picture(_ i: NSImage) -> some View {
+        Color.clear.overlay(Image(nsImage: i).resizable().interpolation(.high).aspectRatio(contentMode: .fill)).clipped()
     }
 }
 
@@ -296,7 +302,6 @@ struct CinematicArt: View {
     var key: String
     /// How far the picture runs up under the camera's band, where it dissolves into the black.
     var lead: CGFloat = 0
-    @StateObject private var owner = ArtOwner()
     // A Box, not @State: this build has no macro plugins (the rest of the app does the same).
     @StateObject private var softBox = Box<NSImage?>(nil)
     private var soft: NSImage? { softBox.value }
@@ -304,27 +309,17 @@ struct CinematicArt: View {
     var body: some View {
         GeometryReader { g in
             let w = g.size.width, h = g.size.height
-            let fresh = owner.shows(image, for: key)
             ZStack(alignment: .trailing) {
                 // The song's colors: always there underneath, all there is without a cover.
                 RadialGradient(colors: [accent.opacity(0.55), accent.opacity(0.12), .clear],
                                center: UnitPoint(x: 0.78, y: 0.35), startRadius: 4, endRadius: w * 0.6)
-                if let image, fresh {
-                    Group {
-                        if let soft {
-                            Image(nsImage: soft).resizable().interpolation(.medium).aspectRatio(contentMode: .fill)
-                                .frame(width: w, height: h).clipped()
-                                .opacity(0.6)
-                                .transition(.opacity)
-                        }
-                        Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
-                            .frame(width: min(w * 0.6, h * 1.35), height: h).clipped()
-                            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.5)],
-                                                 startPoint: .leading, endPoint: .trailing))
-                    }
-                    .transition(.opacity)
-                    .id(ObjectIdentifier(image))
-                }
+                CoverFade(image: image == nil ? nil : soft, duration: 0.45)
+                    .frame(width: w, height: h)
+                    .opacity(0.6)
+                CoverFade(image: image, duration: 0.45)
+                    .frame(width: min(w * 0.6, h * 1.35), height: h)
+                    .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.5)],
+                                         startPoint: .leading, endPoint: .trailing))
             }
             .frame(width: w, height: h)
         }
@@ -351,17 +346,9 @@ struct CinematicArt: View {
         .accessibilityHidden(true)
         .task(id: image.map(ObjectIdentifier.init)) {
             guard let image else { softBox.value = nil; return }
-            softBox.value = BlurredArt.cached(image)
-            if softBox.value == nil { softBox.value = await BlurredArt.make(image) }
-        }
-        .onAppear { owner.record(image, key) }
-        .onChange(of: image.map(ObjectIdentifier.init)) { _, _ in owner.record(image, key) }
-        .onChange(of: key) { _, now in
-            // A song that keeps the same cover object (same album, cached): accepted after a moment.
-            let same = image.map(ObjectIdentifier.init)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
-                if key == now, image.map(ObjectIdentifier.init) == same, owner.key != now { owner.record(image, now) }
-            }
+            // The last one stays behind until this one is ready, so the backdrop never blinks.
+            let next = await BlurredArt.make(image)
+            if !Task.isCancelled { softBox.value = next }
         }
     }
 }

@@ -32,6 +32,11 @@ enum NusyCommandActions {
                 let ok = NSWorkspace.shared.open(URL(string: "https://www.youtube.com")!)
                 return .init(icon: "play.rectangle", title: L(ok ? "commandOpened" : "commandOpenFailed", "YouTube"), detail: nil, ok: ok)
             }
+        case .youtubeMusic(let query):
+            return NotchCommand(title: query.map { L("ytMusicSearch", $0) } ?? L("cmd.open", "YouTube Music"), icon: "music.note", answers: true) {
+                let ok = NSWorkspace.shared.open(NusyCommandIntent.youtubeMusicURL(query))
+                return .init(icon: "music.note", title: ok ? (query == nil ? L("commandOpened", "YouTube Music") : L("ytMusicOpened")) : L("commandOpenFailed", "YouTube Music"), detail: query, ok: ok)
+            }
         case .youtubeSearch(let query):
             return NotchCommand(title: L("youtubeSearchCommand", query), icon: "play.rectangle", answers: true) {
                 let ok = NSWorkspace.shared.open(NusyCommandIntent.youtubeURL(query))

@@ -47,7 +47,7 @@ struct SettingsHit: Identifiable {
             .init(title: t("Fundo dos Ajustes", "Settings background", "Fondo de los ajustes"), pane: .appearance, words: "aurora preto fundo"),
             .init(title: L("closedLayout"), pane: .appearance, words: "fechado lados"),
             .init(title: L("playerLayout"), pane: .appearance, words: "studio cinematic classico classic player musica onda layout disposicao reproductor diseno"), .init(title: L("size"), pane: .motion, words: "tamanho escala"), .init(title: L("motion"), pane: .motion, words: "animacao velocidade"),
-            .init(title: L("quietInFullscreen"), pane: .motion, words: "tela cheia filme jogo fullscreen movie pantalla completa"), .init(title: L("peekOnTrack"), pane: .general, words: "musica faixa track cancion"),
+            .init(title: L("openOnClick"), pane: .general, words: "clicar mouse hover passar click clic raton abrir"), .init(title: L("minimize"), pane: .general, words: "esconder minimizado discreto preto hide black ocultar"), .init(title: L("quietInFullscreen"), pane: .motion, words: "tela cheia filme jogo fullscreen movie pantalla completa"), .init(title: L("peekOnTrack"), pane: .general, words: "musica faixa track cancion"),
             .init(title: L("nusyPlace"), pane: .nusy, tab: .presence, words: "lugar posicao solta flutuar"), .init(title: t("Personalidade visual", "Visual personality", "Personalidad visual"), pane: .nusy, tab: .presence, words: "tema nusy"),
             .init(title: L("nusyWake"), pane: .nusy, tab: .listening, words: "escuta voz microfone ouvir chamar hey"), .init(title: t("Ouvir só na tomada", "Hear only while plugged in", "Oír solo enchufado"), pane: .nusy, tab: .listening, words: "bateria energia"),
             .init(title: t("Continuar a conversa sem dizer Nusy", "Go on without saying Nusy", "Seguir sin decir Nusy"), pane: .nusy, tab: .listening), .init(title: L("nusySounds"), pane: .nusy, tab: .sounds, words: "som volume"),
@@ -240,6 +240,11 @@ struct SettingsView: View {
             case .general:
                 SettingsSectionCard(L("language")) {
                     SettingsTabs(all: Settings.Language.allCases, selection: $settings.language, title: \.title)
+                }
+                SettingsSectionCard(L("notchShows")) {
+                    SettingsToggleRow(title: L("minimize"), detail: L("minimizeHint"), isOn: $settings.minimized)
+                    Divider()
+                    SettingsToggleRow(title: L("openOnClick"), detail: L("openOnClickHint"), isOn: $settings.openOnClick)
                 }
                 SettingsSectionCard(L("behavior")) {
                     SettingsToggleRow(title: L("peekOnTrack"), isOn: $settings.peekOnTrackChange)

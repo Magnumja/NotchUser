@@ -120,3 +120,26 @@ enum DemoTrack {
     /// How long the preview stays open.
     static let seconds: Double = 3.5
 }
+
+/// Which cover is on screen. Spotify takes its cover away and sends the very same one again at every pause
+/// and play: the same picture must not fade in a second time, and only one that stays away is let go.
+struct CoverKeeper {
+    private var shown: String?
+    private var wait = 0
+    private var waiting = false
+    /// No cover right now. The number is for asking, a moment later, whether that lasted.
+    mutating func gone() -> Int { wait += 1; waiting = true; return wait }
+    /// A cover came (told by its bytes): true when it isn't the one already there.
+    mutating func arrived(_ bytes: String) -> Bool {
+        waiting = false
+        guard bytes != shown else { return false }
+        shown = bytes
+        return true
+    }
+    /// True if none came since: the old one goes.
+    mutating func expired(_ n: Int) -> Bool {
+        guard waiting, n == wait else { return false }
+        waiting = false; shown = nil
+        return true
+    }
+}

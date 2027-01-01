@@ -3,7 +3,7 @@ import Foundation
 /// Explicit supported compositions; query text stays data, including accents and conjunctions.
 enum NusyCommandIntent: Equatable {
     case convert(String), randomNumber(Int, Int), coinFlip
-    case openGoogle, openSpotify, openYouTube, openApp(String)
+    case openGoogle, openSpotify, openYouTube, youtubeMusic(String?), openApp(String)
     case webSearch(String), spotifySearch(String), youtubeSearch(String), spotifyPlay, calculate(String), help, unsupported
     case music(Music)
 
@@ -62,8 +62,11 @@ enum NusyCommandIntent: Equatable {
         if folded.range(of: #"^-?[0-9.,]+\s*%?(?:\s+(?:mais|menos|vezes|x|dividido por|multiplicado por|plus|minus|times|divided by)\s+-?[0-9.,]+\s*%?)+$"#, options: .regularExpression) != nil { return .calculate(text) }
         // "Raiz quadrada de 144", "2 elevado a 10", "9 ao quadrado": arithmetic said in words.
         if folded.range(of: #"^(?:a )?(?:raiz quadrada|raiz|square root|raiz cuadrada)(?: de| of)? [0-9(]|^[0-9.,]+ (?:elevad[oa] a|elevad[oa] ao|ao quadrado$|ao cubo$|squared$|cubed$|to the power of)"#, options: .regularExpression) != nil { return .calculate(text) }
-        if let m = music(text) { return .music(m) }
         let open = #"(?:abre|abrir|abra|open|inicia|iniciar)\s+(?:(?:o|a)\s+)?"#
+        // YouTube Music has no way to be told to play: its own search opens, with the song in it.
+        if folded.range(of: "^" + open + "youtube music$", options: .regularExpression) != nil { return .youtubeMusic(nil) }
+        if let query = capture(text, #"^(?:toca|tocar|toque|play|reproduz|reproduzir|pon|poe|p[oõ]e|bota|coloca|pesquisa|pesquisar|pesquise|busca|busque|procura|procure|search(?: for)?)\s+(.+?)\s+(?:no|on|en)\s+(?:o\s+)?youtube music$"#) { return .youtubeMusic(query) }
+        if let m = music(text) { return .music(m) }
         if normalized(text).range(of: "^" + open + "google$", options: .regularExpression) != nil { return .openGoogle }
         if normalized(text).range(of: "^" + open + "spotify$", options: .regularExpression) != nil { return .openSpotify }
         let search = #"(?:pesquisa|pesquisar|pesquise|procura|procurar|procure|busca|buscar|busque|search)(?:\s+por)?\s+"#
@@ -149,6 +152,11 @@ enum NusyCommandIntent: Equatable {
         return Music(query: rest, kind: kind, opens: opens)
     }
 
+    static func youtubeMusicURL(_ query: String?) -> URL {
+        var url = URLComponents(string: "https://music.youtube.com/")!
+        if let query { url.path = "/search"; url.queryItems = [.init(name: "q", value: query)] }
+        return url.url!
+    }
     static func youtubeURL(_ query: String) -> URL {
         var url = URLComponents(string: "https://www.youtube.com/results")!
         url.queryItems = [.init(name: "search_query", value: query)]
