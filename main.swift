@@ -156,6 +156,11 @@ final class Settings: ObservableObject {
     @Published var nusySoundVolume: Double { didSet { d.set(nusySoundVolume, forKey: "nusySoundVolume"); if nusySoundVolume <= 0 { NusySound.shared.stop() } } }
     @Published var nusyWeatherCity: String { didSet { d.set(nusyWeatherCity, forKey: "nusyWeatherCity") } }
     var nusyInNotch: Bool { nusyEnabled && nusyPlace == .notch }
+    static let sideRange = 0.7...1.6
+    /// The closed notch at its narrowest has no room for Nusy's face: it steps out, and still hears and
+    /// answers there. A hair above the minimum counts too, since a slider rarely stops right on it.
+    var sidesTooNarrow: Bool { sideScale < Self.sideRange.lowerBound + 0.02 }
+    var nusyFaceInNotch: Bool { nusyInNotch && !sidesTooNarrow }
     @Published var closedLeft: ClosedSlot { didSet { d.set(closedLeft.rawValue, forKey: "closedLeft") } }
     @Published var closedRight: ClosedSlot { didSet { d.set(closedRight.rawValue, forKey: "closedRight") } }
     /// How round the open notch's bottom corners are, 0.4 ... 1.5.
@@ -803,6 +808,8 @@ enum Strings {
         "nusyClickHelp": ["en": "Click to give a command", "pt": "Clique para dar um comando", "es": "Haz clic para dar una orden"],
         "nusyFloatHelp": ["en": "Drag to move · click to give a command", "pt": "Arraste para mover · clique para dar um comando", "es": "Arrastra para mover · haz clic para dar una orden"],
         "nusyFloatHint": ["en": "A small pill above your windows: drag it anywhere, it remembers where.", "pt": "Uma pilulazinha por cima das janelas: arraste para onde quiser, ela lembra o lugar.", "es": "Una pastillita sobre tus ventanas: arrástrala a donde quieras, recuerda el sitio."],
+        "nusyNarrowHint": ["en": "At the minimum there's no room for Nusy, so it leaves the closed notch.", "pt": "No tamanho mínimo não cabe a Nusy, e ela sai do notch fechado.", "es": "En el tamaño mínimo Nusy no cabe y sale del notch cerrado."],
+        "nusyNarrowOut": ["en": "The side pieces are at the minimum, so Nusy left the closed notch. It still hears and answers you. Make them a little bigger to bring it back.", "pt": "As abas estão no mínimo, então a Nusy saiu do notch fechado. Ela continua ouvindo e respondendo. Aumente um pouco para ela voltar.", "es": "Los lados están al mínimo, así que Nusy salió del notch cerrado. Sigue escuchando y respondiendo. Agrándalos un poco para que vuelva."],
         "nusySide": ["en": "Side", "pt": "Lado", "es": "Lado"],
         "nusyMotion": ["en": "Animation", "pt": "Animação", "es": "Animación"],
         "nusyFollow": ["en": "Follow the cursor", "pt": "Acompanhar o cursor", "es": "Seguir el cursor"],
@@ -5916,7 +5923,7 @@ final class NotchState: ObservableObject {
 
     /// Whether the closed notch grows side pieces: something to show beside the camera.
     static func isExtended(np: NowPlaying, shelf: Shelf, foco: FocoTimer, activities: Activities, mic: MicMonitor) -> Bool {
-        np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty || mic.shown || Settings.shared.nusyInNotch
+        np.hasMedia || !shelf.isEmpty || foco.session != nil || !activities.items.isEmpty || mic.shown || Settings.shared.nusyFaceInNotch
             || UpcomingEvent.shared.current(at: Date()) != nil
     }
 
@@ -10753,7 +10760,7 @@ struct NotchView: View {
     /// Where Nusy sits now. It gives way to what matters (a timer, an agent waiting or at work, the
     /// shelf, the mic) and comes back when its side is free.
     private var nusySpot: NusySpot {
-        guard settings.nusyInNotch else { return .none }
+        guard settings.nusyFaceInNotch else { return .none }
         let activity = activities.items.first
         let leftBusy = !np.hasMedia && (foco.session != nil || activity != nil || !shelf.isEmpty || micShown)
         let rightBusy = foco.session != nil || upcoming.soon != nil || activity?.state == .waiting || (np.hasMedia && activity?.state == .running)
@@ -12470,12 +12477,31 @@ struct ClosedLayoutSettings: View {
     }
 }
 
+/// Said before it happens, and louder once it has: at the smallest sides, Nusy leaves the closed notch.
+struct NusyNarrowNote: View {
+    @ObservedObject var settings = Settings.shared
+    var body: some View {
+        let out = settings.sidesTooNarrow
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: out ? "exclamationmark.triangle.fill" : "info.circle")
+                .foregroundColor(out ? .orange : .secondary)
+                .accessibilityHidden(true)
+            Text(L(out ? "nusyNarrowOut" : "nusyNarrowHint"))
+                .foregroundColor(out ? .primary : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.system(size: 11.5))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct SizeSettings: View {
     @ObservedObject var settings = Settings.shared
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             row(L("notchSize"), $settings.notchScale, 0.85...1.25)
-            row(L("sideSize"), $settings.sideScale, 0.7...1.6)
+            row(L("sideSize"), $settings.sideScale, Settings.sideRange)
+            if settings.nusyInNotch { NusyNarrowNote() }
             Text(L("sizeHint"))
                 .font(.system(size: 11.5))
                 .foregroundColor(.secondary)

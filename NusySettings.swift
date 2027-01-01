@@ -72,6 +72,7 @@ private struct NusyPresenceSettings: View {
                 SettingsChoice(name: L("nusyPlace"), all: Settings.NusyPlace.allCases, selection: $settings.nusyPlace, title: \.title)
                 if settings.nusyPlace == .notch {
                     SettingsChoice(name: L("nusySide"), all: Settings.NusySide.allCases, selection: $settings.nusySide, title: \.title)
+                    if settings.sidesTooNarrow { NusyNarrowNote() }
                 } else {
                     Text(L("nusyFloatHint")).font(.system(size: 12)).foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
