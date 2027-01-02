@@ -17,7 +17,7 @@ zsh build.sh            # build, install into /Applications and open
 zsh build.sh release    # build dist/NotchUser.zip
 ```
 
-- `main.swift` is the whole app (SwiftUI + AppKit).
+- The app is the Swift files at the top of the repository (SwiftUI + AppKit), most of it in `main.swift`. `build.sh` lists the files it compiles.
 - `helper.m` reads the system's Now Playing.
 - `Tools/notch` is the Terminal command.
 

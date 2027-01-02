@@ -90,6 +90,18 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 - **A shelf for everything in transit.** Drop files, links or text on it, drag them out wherever they go.
 - **Light enough to forget.** About **0.1% CPU and 30–50 MB** with music playing. The animations run in Core Animation, inside macOS.
 
+## New in 1.14
+
+**Out of the way, when you want it.** Press **–** in the open notch to minimize it: only the camera's black stays, and it comes back when the mouse gets there. Or keep it in sight and have it open **only with a click**. Both are in the notch menu (right click) and in **Settings → General**.
+
+**YouTube Music.** Playing in the browser, it shows up with its cover and controls. And Nusy takes you there: "open YouTube Music" or "play Djavan on YouTube Music" opens the search ready for you to pick the song.
+
+**Also:**
+
+- **Covers that hold still.** Pausing or skipping no longer makes the cover blink, and one cover melts into the next, in all three players.
+- **Nothing hides behind the camera.** The wave, the cover, clocks and the mic light keep clear of it at every size.
+- **Small notch, honest about it.** At the smallest side pieces there's no room for Nusy, so it leaves the closed notch, and Settings tells you. It still hears and answers.
+
 ## New in 1.13
 
 **1.13.1:** "Join the call" never lets a stranger's invitation go ahead of your own meeting. One you haven't answered is shown first, with the sender's address and where it opens, and only your click joins it. Nusy also understands more English: "move tomorrow's meeting to 4 pm", "push the meeting back 30 minutes", "what's 15% of 200".
@@ -318,14 +330,14 @@ zsh build.sh            # build, install into /Applications and open
 zsh build.sh release    # build dist/NotchUser.zip
 ```
 
-`main.swift` is the whole app, `helper.m` reads the system's Now Playing, and `Tools/notch` is the Terminal command.
+The app is the Swift files at the top of the repository, most of it in `main.swift`; `helper.m` reads the system's Now Playing, and `Tools/notch` is the Terminal command.
 
 **About browser music:** since macOS 15.4 only Apple's apps may read "Now Playing". Like other notch apps, NotchUser does it through a small helper loaded by Apple's `/usr/bin/perl`. It changes no system setting, but Apple could close the path in an update; Spotify and Apple Music would keep working.
 
 ## FAQ
 
 **Is it safe? Why does macOS warn me the first time?**
-NotchUser is open source and every release is built from this repository. The warning appears because the app isn't notarized with a paid Apple developer account, not because of anything in the app. You can read every line in `main.swift`, or build it yourself.
+NotchUser is open source and every release is built from this repository. The warning appears because the app isn't notarized with a paid Apple developer account, not because of anything in the app. You can read every line here, or build it yourself.
 
 **My Mac doesn't have a notch.**
 It works on any Mac with macOS 14 or later: without a notch, NotchUser shows as a small pill at the top of the screen, and the same goes for external displays.

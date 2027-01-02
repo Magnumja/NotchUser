@@ -6620,6 +6620,15 @@ struct Waveform: View {
     }
 }
 
+/// The open notch's top band. The panel is drawn smaller or bigger with the size setting, but the camera is
+/// hardware: the room kept for it is its real width, whatever the size.
+struct OpenBand {
+    var width: CGFloat, notchW: CGFloat, scale: CGFloat
+    var camera: CGFloat { notchW / scale + 12 }
+    /// What's left on each side, less the buttons at the far ends.
+    var ear: CGFloat { max(0, (width - camera) / 2 - 32 - 56) }
+}
+
 /// The pieces beside the camera: what is drawn there has to end before the camera starts, where it can't be
 /// seen. Small sides hug their edge, and never get too narrow for a clock to be read.
 enum ClosedSide {
@@ -11699,13 +11708,13 @@ struct NotchDrop: DropDelegate {
 
     private var ears: some View {
         // The buttons at the far end keep their own room, the same on both sides so the camera stays centered.
-        let earW = max(0, (ui.expandedSize.width - ui.notchW) / 2 - NotchState.hPad - 6 - 56)
+        let band = OpenBand(width: ui.expandedSize.width, notchW: ui.notchW, scale: ui.scale)
         return HStack(spacing: 0) {
             ZStack {
                 if let l = ui.level { levelView(l) }
             }
-            .frame(width: earW, alignment: .trailing)
-            Color.clear.frame(width: ui.notchW + 12)
+            .frame(width: band.ear, alignment: .trailing)
+            Color.clear.frame(width: band.camera)
             ZStack {
                 if micShown {
                     Button { NotificationCenter.default.post(name: AppDelegate.micToggleRequested, object: nil) } label: {
@@ -11721,7 +11730,7 @@ struct NotchDrop: DropDelegate {
                     .transition(.scale.combined(with: .opacity))
                 }
             }
-            .frame(width: earW, alignment: .leading)
+            .frame(width: band.ear, alignment: .leading)
         }
         .frame(maxWidth: .infinity)
         .frame(height: ui.notchH)
