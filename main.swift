@@ -2271,11 +2271,14 @@ struct Activity: Codable, Equatable, Identifiable {
         riskyPatterns.contains { text.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
     private static let riskyPatterns = [
+        // The first rule, whole: the ones below only add to it.
+        #"\brm\s+-[a-z]*[rf]|\bsudo\b|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z)?sh\b|git\s+push\b.*(--force|\s-f\b)|git\s+(reset\s+--hard|clean\s+-[a-z]*f)|chmod\s+(-R\s+)?777|\bmkfs\b|\bdd\s+if=|>\s*/dev/(sd|disk|rdisk)|drop\s+(table|database)|:\(\)\s*\{"#,
         #"(?<![\w-])rm\s[^|;&\n]*(?<=\s)(-[a-z]*[rf]|--(recursive|force))"#, #"\bfind\b.*\s-(delete\b|exec(dir)?\s+(\S*/)?rm\b)"#,
         #"\bsudo\b"#, #"\bmkfs\b"#, #"\bdd\s+if="#, #">\s*/dev/(sd|disk|rdisk)"#, #"\bdiskutil\s+\S*(erase|partition|delete)"#,
         // What was just downloaded, run without being read.
-        #"\b(curl|wget)\b[^;]*\|\s*(sudo\s+)?(env\s+)?(\S*/)?((ba|z|da|k)?sh|python[\d.]*|perl|ruby|node)\b"#,
-        #"\b((ba|z)?sh|source|eval)\b[^;|]*[<$]\(\s*(curl|wget)\b"#,
+        // (Anything may come in between, a quoted ";" included: seeing too much is the safe side.)
+        #"\b(curl|wget)\b[\s\S]*\|\s*(sudo\s+)?(env\s+)?(\S*/)?((ba|z|da|k)?sh|python[\d.]*|perl|ruby|node)\b"#,
+        #"\b((ba|z)?sh|source|eval)\b[\s\S]*[<$]\(\s*(curl|wget)\b"#,
         // Work that isn't saved anywhere else, and history others have.
         #"\bgit\b[^|;&\n]*\spush\b[^|;&\n]*\s(--force|--mirror|--delete|-[a-z]*[fd]\b|[+:]\S)"#,
         #"\bgit\b[^|;&\n]*\s(reset\b[^|;&\n]*\s--hard|clean\b[^|;&\n]*\s(-[a-z]*f|--force)|checkout\b[^|;&\n]*\s(--\s|\.(\s|$)|-f\b|--force)|restore\s|stash\s+(drop|clear))"#,
