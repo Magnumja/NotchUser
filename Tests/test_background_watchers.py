@@ -66,4 +66,8 @@ with tempfile.TemporaryDirectory(prefix='bg-') as tmp:
 mic = src[src.index('final class MicMonitor'):src.index('// MARK: - Lid angle')]
 assert 'if savedVolume != nil { return true }' not in mic and 'savedVolume[d]' in mic, 'muted is asked of the microphone in use'
 assert '#"\\brm\\s+-[a-z]*[rf]|\\bsudo\\b|\\b(curl|wget)\\b.*\\|\\s*(sudo\\s+)?(ba|z)?sh\\b|git\\s+push\\b.*(--force|\\s-f\\b)|git\\s+(reset\\s+--hard|clean\\s+-[a-z]*f)|chmod\\s+(-R\\s+)?777|\\bmkfs\\b|\\bdd\\s+if=|>\\s*/dev/(sd|disk|rdisk)|drop\\s+(table|database)|:\\(\\)\\s*\\{"#' in risky, 'what the first rule caught is still caught'
+corner = src.split('private var leadingCorner: some View {', 1)[1].split('private var corner: some View {', 1)[0]
+assert 'updates.available' in corner and 'updates.install()' in corner, 'the update is one click away on every page'
+assert '!(a.isUpdate && a.state == .done)' in src, 'seeing the update does not take it away'
+assert 'wanted = true; check(manual: true)' in src, 'a click before the first look still installs'
 assert 'saidFull = now.map' in src, 'a battery already full at launch is no news'

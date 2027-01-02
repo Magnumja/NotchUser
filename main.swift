@@ -2388,7 +2388,9 @@ final class Activities: ObservableObject {
     /// A task done well needs no keeping: long enough to see it finish, then the list is the work in progress.
     /// (Failures and updates keep the longer stay: they ask for something.)
     private let keepDone: TimeInterval = 90
-    private func stay(_ a: Activity) -> TimeInterval { a.state == .done && !a.isUpdate ? keepDone : keepUnseen }
+    /// An update waits for its click, seen or not: an hour, unless it's put away.
+    private let keepUpdate: TimeInterval = 3600
+    private func stay(_ a: Activity) -> TimeInterval { a.state != .done ? keepUnseen : a.isUpdate ? keepUpdate : keepDone }
 
     private let devTasks = DevTasks()
 
@@ -2477,7 +2479,7 @@ final class Activities: ObservableObject {
 
     /// The notch is open and showing them: finished ones can leave soon.
     func markSeen() {
-        for a in items.prefix(NotchState.maxActivities) where a.finished && !seen.contains(a.id) {
+        for a in items.prefix(NotchState.maxActivities) where a.finished && !seen.contains(a.id) && !(a.isUpdate && a.state == .done) {
             seen.insert(a.id)
             expire(a.id, after: keepSeen)
         }
@@ -2534,12 +2536,15 @@ final class Activities: ObservableObject {
 
 /// Once a day, asks GitHub for the latest release. A newer one shows up in the notch,
 /// as an activity that installs it, and stays in the notch's menu until then.
-final class Updates {
+final class Updates: ObservableObject {
     static let shared = Updates()
     static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
-    private(set) var available: (version: String, page: URL, asset: URL?, digest: String?)?
+    /// Shown as a button at the top of the open notch, on every page, for as long as there is one.
+    @Published private(set) var available: (version: String, page: URL, asset: URL?, digest: String?)?
     private var timer: Timer?
-    private var installing = false
+    @Published private(set) var installing = false
+    /// Clicked before this launch had looked for it: installed as soon as it's found.
+    private var wanted = false
     private var firstCheck: DispatchWorkItem?
     /// The answer to a check from the menu: an update, none, or nil when GitHub couldn't be reached.
     var onChecked: ((Bool?) -> Void)?
@@ -2580,7 +2585,7 @@ final class Updates {
                   let tag = json["tag_name"] as? String,
                   let page = (json["html_url"] as? String).flatMap(URL.init(string:)),
                   page.scheme == "https", page.host == "github.com" else {
-                if manual { DispatchQueue.main.async { self.onChecked?(nil) } }
+                if manual { DispatchQueue.main.async { self.wanted = false; self.onChecked?(nil) } }
                 return
             }
             let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
@@ -2613,8 +2618,9 @@ final class Updates {
     }
 
     private func found(_ version: String, _ page: URL, _ asset: URL?, _ digest: String?) {
-        guard Self.newer(version, than: Self.current) else { available = nil; return }
+        guard Self.newer(version, than: Self.current) else { available = nil; wanted = false; return }
         available = (version, page, asset, digest)
+        if wanted { wanted = false; install(); return }
         let d = UserDefaults.standard
         guard !installing, Self.announces(version, said: d.string(forKey: "updateAnnounced"), at: d.object(forKey: "updateAnnouncedAt") as? Date, now: Date()) else { return }
         d.set(version, forKey: "updateAnnounced")
@@ -2629,7 +2635,8 @@ final class Updates {
     /// One click: download, check it's the published file and the right app, swap, reopen.
     /// With Homebrew (the cask owns the app), or if anything looks wrong, the release page opens instead.
     func install() {
-        guard let u = available, !installing else { return }
+        guard !installing else { return }
+        guard let u = available else { wanted = true; check(manual: true); return }
         guard !viaHomebrew, let asset = u.asset, asset.scheme == "https", asset.host == "github.com", let digest = u.digest else {
             NSWorkspace.shared.open(u.page)
             return
@@ -2638,7 +2645,7 @@ final class Updates {
         let id = "update-" + u.version
         func say(_ state: Activity.State, _ detail: String) {
             ActivityFiles.write(Activity(id: id, title: L("updateAvailable", u.version), detail: detail, state: state,
-                                         icon: "arrow.down.circle.fill", started: Date()))
+                                         icon: "arrow.down.circle.fill", pid: state == .running ? getpid() : nil, started: Date()))
         }
         say(.running, L("updateDownloading"))
         URLSession.shared.downloadTask(with: asset) { file, response, _ in
@@ -8907,12 +8914,13 @@ struct CornerDrop: ViewModifier {
 struct CornerButton: View {
     var symbol: String
     var help: String
+    var tint: Color?
     var action: () -> Void
     @StateObject private var hover = Box(false)
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.white.opacity(hover.value ? 0.95 : 0.62))
+            Image(systemName: symbol).font(.system(size: tint == nil ? 11 : 14, weight: .semibold))
+                .foregroundColor(tint?.opacity(hover.value ? 1 : 0.9) ?? .white.opacity(hover.value ? 0.95 : 0.62))
                 .frame(width: 24, height: 24)
                 .modifier(CornerDrop(lit: hover.value))
                 .frame(width: 28, height: 30).contentShape(Rectangle())
@@ -10545,6 +10553,7 @@ struct NotchView: View {
     @ObservedObject var activities: Activities
     @ObservedObject var mic: MicMonitor
     @ObservedObject var lyrics = Lyrics.shared
+    @ObservedObject private var updates = Updates.shared
     @ObservedObject var settings = Settings.shared
     @ObservedObject var upcoming = UpcomingEvent.shared
     /// The volume slider is out (the app icons beside it step aside).
@@ -11747,8 +11756,13 @@ struct NotchDrop: DropDelegate {
                 // The notch closes first, then the typing bubble comes out of it: never one over the other.
                 CornerButton(symbol: "sparkle", help: L("cmd.menu")) { if let ask = ui.onAsk { ask() } else { CommandBar.shared.show() } }
             }
-            // The camera lives with the camera, not among the music's buttons.
-            if settings.mirrorEnabled && !ui.mirrorOn {
+            if let update = updates.available {
+                CornerButton(symbol: "arrow.down.circle.fill", help: updates.installing ? L("updateDownloading") : L("updateTo", update.version),
+                             tint: Color(red: 0.74, green: 0.62, blue: 1)) { updates.install() }
+                    .disabled(updates.installing).opacity(updates.installing ? 0.45 : 1)
+            // The camera lives with the camera, not among the music's buttons. (Two fit here: while there's an
+            // update, the mirror opens from the black band itself.)
+            } else if settings.mirrorEnabled && !ui.mirrorOn {
                 CornerButton(symbol: "camera", help: L("cameraMirror")) { ui.mirrorOn = true }
             }
         }

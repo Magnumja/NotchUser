@@ -92,6 +92,8 @@ The notch is dead space in the middle of your menu bar. NotchUser turns it into 
 
 ## New in 1.14
 
+**1.14.1:** updating is one click from anywhere. When a new version is out, a **purple arrow** shows at the top of the open notch, on every page: click it and the notch downloads it, checks it and reopens. The daily look for updates also keeps time while the Mac sleeps. And more agent commands get a second look before you allow them, like deleting folders or forcing a push.
+
 **Out of the way, when you want it.** Press **–** in the open notch to minimize it: only the camera's black stays, and it comes back when the mouse gets there. Or keep it in sight and have it open **only with a click**. Both are in the notch menu (right click) and in **Settings → General**.
 
 **YouTube Music.** Playing in the browser, it shows up with its cover and controls. And Nusy takes you there: "open YouTube Music" or "play Djavan on YouTube Music" opens the search ready for you to pick the song.
@@ -207,7 +209,7 @@ Besides [Nusy](#meet-nusy-the-assistant-that-lives-in-your-notch):
 - **Light that means something.** An amber glow while something waits for you, and a light that runs around the notch when it finishes.
 - **Safer approvals.** Each request gets its own answer, buttons wake up after a moment so a stray click can't allow anything, risky commands turn red, and long commands roll by so you can read them.
 - **Faster approvals.** ⌃⌥↩ allows and ⌃⌥⌫ denies. Always allow an exact command in a folder, and remove it whenever you like.
-- **One-click updates.** The notch downloads the new version, checks it and reopens. With Homebrew, it points you to `brew upgrade`.
+- **One-click updates.** A purple arrow at the top of the open notch when a new version is out: the notch downloads it, checks it and reopens. With Homebrew, it points you to `brew upgrade`.
 - **Agents that keep working.** Connections survive moving the app, **Check agents** tests and repairs them, and private mode keeps your prompts off the screen.
 - **More builds found.** Your own `build.sh`, `swiftc`, `tsc`, `vite build`, `jest`, `dotnet`, `flutter` and more. `notch run` shows why a command failed.
 
