@@ -437,6 +437,9 @@ enum Strings {
         "chip.note": ["en": "Note", "pt": "Nota", "es": "Nota"],
         "planNext": ["en": "Plan", "pt": "Plano", "es": "Plan"],
         "quickNoteHint": ["en": "Write here… it's saved as you type. Esc closes.", "pt": "Escreva aqui… salva enquanto você digita. Esc fecha.", "es": "Escribe aquí… se guarda mientras escribes. Esc cierra."],
+        "notesFailed": ["en": "Couldn't create the note", "pt": "Não consegui criar a nota", "es": "No pude crear la nota"],
+        "notesRefused": ["en": "Allow Notes in Privacy & Security → Automation", "pt": "Libere o Notas em Privacidade e Segurança → Automação", "es": "Permite Notas en Privacidad y seguridad → Automatización"],
+        "notesKept": ["en": "Your text is still in the quick note", "pt": "Seu texto continua na nota rápida", "es": "Tu texto sigue en la nota rápida"],
         "toNotes": ["en": "To Notes", "pt": "Para o Notas", "es": "A Notas"],
         "clear": ["en": "Clear", "pt": "Limpar", "es": "Borrar"],
         "runShortcut": ["en": "Run “%@”", "pt": "Rodar “%@”", "es": "Ejecutar “%@”"],
@@ -2265,9 +2268,19 @@ struct Activity: Codable, Equatable, Identifiable {
 
     /// Commands worth a second look before they're allowed. Never trusted automatically.
     static func isRisky(_ text: String) -> Bool {
-        let pattern = #"\brm\s+-[a-z]*[rf]|\bsudo\b|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z)?sh\b|git\s+push\b.*(--force|\s-f\b)|git\s+(reset\s+--hard|clean\s+-[a-z]*f)|chmod\s+(-R\s+)?777|\bmkfs\b|\bdd\s+if=|>\s*/dev/(sd|disk|rdisk)|drop\s+(table|database)|:\(\)\s*\{"#
-        return text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil
+        riskyPatterns.contains { text.range(of: $0, options: [.regularExpression, .caseInsensitive]) != nil }
     }
+    private static let riskyPatterns = [
+        #"(?<![\w-])rm\s[^|;&\n]*(?<=\s)(-[a-z]*[rf]|--(recursive|force))"#, #"\bfind\b.*\s-(delete\b|exec(dir)?\s+(\S*/)?rm\b)"#,
+        #"\bsudo\b"#, #"\bmkfs\b"#, #"\bdd\s+if="#, #">\s*/dev/(sd|disk|rdisk)"#, #"\bdiskutil\s+\S*(erase|partition|delete)"#,
+        // What was just downloaded, run without being read.
+        #"\b(curl|wget)\b[^;]*\|\s*(sudo\s+)?(env\s+)?(\S*/)?((ba|z|da|k)?sh|python[\d.]*|perl|ruby|node)\b"#,
+        #"\b((ba|z)?sh|source|eval)\b[^;|]*[<$]\(\s*(curl|wget)\b"#,
+        // Work that isn't saved anywhere else, and history others have.
+        #"\bgit\b[^|;&\n]*\spush\b[^|;&\n]*\s(--force|--mirror|--delete|-[a-z]*[fd]\b|[+:]\S)"#,
+        #"\bgit\b[^|;&\n]*\s(reset\b[^|;&\n]*\s--hard|clean\b[^|;&\n]*\s(-[a-z]*f|--force)|checkout\b[^|;&\n]*\s(--\s|\.(\s|$)|-f\b|--force)|restore\s|stash\s+(drop|clear))"#,
+        #"\bchmod\b[^|;&\n]*\s0?777\b"#, #"drop\s+(table|database)"#, #":\(\)\s*\{"#,
+    ]
     var risky: Bool { state == .waiting && Activity.isRisky(question ?? "") }
     /// Exactly this command can be allowed from now on (not risky, and not cut short).
     var trustable: Bool { agent != nil && trust == true && !risky && !isChoice && question?.hasSuffix("…") == false }
@@ -2516,8 +2529,8 @@ final class Activities: ObservableObject {
     }
 }
 
-/// Once a day, asks GitHub for the latest release. A newer one shows up in the notch once,
-/// as an activity that opens its release page, and stays in the notch's menu until installed.
+/// Once a day, asks GitHub for the latest release. A newer one shows up in the notch,
+/// as an activity that installs it, and stays in the notch's menu until then.
 final class Updates {
     static let shared = Updates()
     static let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
@@ -2537,8 +2550,20 @@ final class Updates {
         let first = DispatchWorkItem { [weak self] in self?.check() }
         firstCheck = first
         DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: first)
-        timer = Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { [weak self] _ in self?.check() }
-        timer?.tolerance = 3600
+        // Timers stand still while the Mac sleeps: a day-long one could take most of a week, and a check
+        // without internet waited for the next. So the clock is looked at now and then instead.
+        timer = Timer.scheduledTimer(withTimeInterval: 1800, repeats: true) { [weak self] _ in
+            if Self.due(last: UserDefaults.standard.object(forKey: "updateChecked") as? Date, now: Date()) { self?.check() }
+        }
+        timer?.tolerance = 300
+    }
+
+    /// A day after the last check that got an answer.
+    static func due(last: Date?, now: Date) -> Bool { last.map { abs(now.timeIntervalSince($0)) >= 24 * 3600 } ?? true }
+    /// Said once, and again after three days if it's still not installed: the first time may have
+    /// come and gone with nobody at the Mac.
+    static func announces(_ version: String, said: String?, at: Date?, now: Date) -> Bool {
+        said != version || (at.map { abs(now.timeIntervalSince($0)) >= 3 * 24 * 3600 } ?? true)
     }
 
     /// `manual`: asked for from the menu, so it always answers (up to date, or couldn't check).
@@ -2561,6 +2586,7 @@ final class Updates {
             let digest = zip?["digest"] as? String
             DispatchQueue.main.async {
                 // Asked for: say it again even if this version was already announced.
+                UserDefaults.standard.set(Date(), forKey: "updateChecked")
                 if manual { UserDefaults.standard.removeObject(forKey: "updateAnnounced") }
                 self.found(version, page, asset, digest)
                 if manual { self.onChecked?(self.available != nil) }
@@ -2587,8 +2613,9 @@ final class Updates {
         guard Self.newer(version, than: Self.current) else { available = nil; return }
         available = (version, page, asset, digest)
         let d = UserDefaults.standard
-        guard d.string(forKey: "updateAnnounced") != version else { return }
+        guard !installing, Self.announces(version, said: d.string(forKey: "updateAnnounced"), at: d.object(forKey: "updateAnnouncedAt") as? Date, now: Date()) else { return }
         d.set(version, forKey: "updateAnnounced")
+        d.set(Date(), forKey: "updateAnnouncedAt")
         ActivityFiles.write(Activity(id: "update-" + version, title: L("updateAvailable", version),
                                      detail: L(viaHomebrew ? "updateBrew" : "updateHint"), state: .done,
                                      icon: "arrow.down.circle.fill", started: Date()))
@@ -3370,18 +3397,19 @@ final class DevTasks {
                 return (tool, tool.lowercased().contains("test") ? "testtube.2" : "hammer.fill")
             }
         }
-        guard let sub = tools[tool] else { return nil }
+        guard let sub = tools[tool], !staysOn(tool, Array(args[(i + 1)...])) else { return nil }
         var rest: [String] = []
         var j = i + 1
         while j < args.count {
             let a = args[j]
-            if ["-C", "-c", "-f", "--file", "--prefix", "--project-directory"].contains(a) { j += 2; continue }  // an option and its value
+            if ["-C", "-c", "-f", "--file", "--prefix", "--project-directory"].contains(a)
+                || (tool == "npm" && ["-w", "--workspace"].contains(a)) || (tool == "pnpm" && ["-F", "--filter"].contains(a)) { j += 2; continue }  // an option and its value
             if !a.hasPrefix("-") || a == "--build" { rest.append(a) }
             j += 1
         }
         if !sub.isEmpty {
             guard let first = rest.first, sub.contains(first) else { return nil }
-            if ["run", "run-script"].contains(first) {
+            if tool != "gh", ["run", "run-script"].contains(first) {
                 guard let script = rest.dropFirst().first, scriptWords.contains(where: script.lowercased().contains) else { return nil }
             }
             if tool == "docker", first == "compose", !rest.contains("build") { return nil }
@@ -3395,6 +3423,20 @@ final class DevTasks {
         else if all.contains("deploy") || all.contains("push") || all.contains("publish") || ["vercel", "eas", "terraform"].contains(tool) { icon = "icloud.and.arrow.up.fill" }
         else { icon = "hammer.fill" }
         return (words.joined(separator: " "), icon)
+    }
+
+    /// Watchers and servers run until they're stopped: there's no end to wait for. (`vite dev` keeps
+    /// an `esbuild --service` going, and `npm run test:watch` is a test only by name.)
+    private static func staysOn(_ tool: String, _ args: [String]) -> Bool {
+        let flags = ["--watch", "--watchAll", "--serve", "--servedir", "--service", "--ui"]
+        if args.contains(where: { a in flags.contains { a == $0 || a.hasPrefix($0 + "=") } && !a.hasSuffix("=false") }) { return true }
+        if ["tsc", "webpack", "rollup", "vite"].contains(tool), args.contains("-w") { return true }
+        let words = args.filter { !$0.hasPrefix("-") }
+        if ["npm", "pnpm", "yarn", "bun"].contains(tool) {
+            return words.contains { $0.split(whereSeparator: { ":-_".contains($0) }).contains("watch") }
+        }
+        return ["make", "webpack", "vercel", "gradle", "gradlew", "mvn", "mvnw", "rake"].contains(tool)
+            && words.contains { ["dev", "serve", "server", "start", "watch", "logs", "bootRun", "spring-boot:run"].contains($0) }
     }
 
     /// "…/npm-cli.js" → "npm", "brew.sh" → "brew".
@@ -3744,6 +3786,16 @@ enum ShelfLink {
         return short.prefix(1).uppercased() + short.dropFirst()
     }
 
+    /// A dragged text that is nothing but addresses, one or several (a line each): those links. nil: it's a text.
+    static func links(in text: String) -> [String]? {
+        let parts = text.split(whereSeparator: \.isWhitespace)
+        let found = parts.compactMap { part -> String? in
+            guard let u = URL(string: String(part)), ["http", "https"].contains(u.scheme?.lowercased() ?? ""), u.host?.isEmpty == false else { return nil }
+            return u.absoluteString
+        }
+        return !found.isEmpty && found.count == parts.count ? found : nil
+    }
+
     /// A name that came with a dragged link (a browser's page title), if it is one worth showing.
     static func cleanTitle(_ raw: String?, for value: String) -> String? {
         guard let raw else { return nil }
@@ -4009,8 +4061,8 @@ final class Shelf: ObservableObject {
                     guard let s else { return }
                     let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !t.isEmpty else { return }
-                    if let u = URL(string: t), u.scheme?.hasPrefix("http") == true, !t.contains(" ") {
-                        add(ShelfEntry(kind: .link, value: u.absoluteString))
+                    if let links = ShelfLink.links(in: t) {
+                        links.forEach { add(ShelfEntry(kind: .link, value: $0)) }
                     } else {
                         add(ShelfEntry(kind: .text, value: s))
                     }
@@ -4517,8 +4569,8 @@ final class MicMonitor: ObservableObject {
     @Published private(set) var inUse = false
     @Published private(set) var muted = false
     private var timer: Timer?
-    /// For inputs without a mute switch: the volume to put back when unmuting.
-    private var savedVolume: Float32?
+    /// For inputs without a mute switch: the volume to put back when unmuting, each its own.
+    private var savedVolume: [AudioObjectID: Float32] = [:]
 
     var shown: Bool { Settings.shared.micEnabled && (inUse || muted) }
 
@@ -4569,6 +4621,7 @@ final class MicMonitor: ObservableObject {
         if let d = inputDevice() {
             listen(d, kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioObjectPropertyScopeGlobal)
             listen(d, kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
+            if !hasSwitch(d) { listen(d, kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput) }
         }
     }
 
@@ -4641,43 +4694,46 @@ final class MicMonitor: ObservableObject {
         }
     }
 
+    private func settable(_ d: AudioObjectID, _ selector: AudioObjectPropertySelector) -> Bool {
+        var a = address(selector, kAudioObjectPropertyScopeInput)
+        var yes: DarwinBoolean = false
+        return AudioObjectHasProperty(d, &a) && AudioObjectIsPropertySettable(d, &a, &yes) == noErr && yes.boolValue
+    }
+    private func hasSwitch(_ d: AudioObjectID) -> Bool { settable(d, kAudioDevicePropertyMute) }
+
+    private func volume(_ d: AudioObjectID) -> Float32? {
+        var a = address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput)
+        var v = Float32(0), size = UInt32(MemoryLayout<Float32>.size)
+        return AudioObjectHasProperty(d, &a) && AudioObjectGetPropertyData(d, &a, 0, nil, &size, &v) == noErr ? v : nil
+    }
+
+    /// Asked of the microphone itself, never remembered: changing to another one while muted must not
+    /// keep saying "muted" over a live microphone.
     private func isMuted(_ d: AudioObjectID) -> Bool {
-        if savedVolume != nil { return true }
         var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
-        guard AudioObjectHasProperty(d, &a) else { return false }
         var m: UInt32 = 0
         var size = UInt32(MemoryLayout<UInt32>.size)
-        AudioObjectGetPropertyData(d, &a, 0, nil, &size, &m)
-        return m != 0
+        if AudioObjectHasProperty(d, &a), AudioObjectGetPropertyData(d, &a, 0, nil, &size, &m) == noErr, m != 0 { return true }
+        return !hasSwitch(d) && settable(d, kAudioDevicePropertyVolumeScalar) && volume(d) == 0
     }
 
     /// Mutes or unmutes the current input for every app. Returns the new state, nil if this input can't.
     func toggle() -> Bool? {
         guard let d = inputDevice() else { return nil }
         let target = !isMuted(d)
-        var settable: DarwinBoolean = false
-        var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
-        if savedVolume == nil, AudioObjectHasProperty(d, &a),
-           AudioObjectIsPropertySettable(d, &a, &settable) == noErr, settable.boolValue {
+        if hasSwitch(d) {
+            var a = address(kAudioDevicePropertyMute, kAudioObjectPropertyScopeInput)
             var v: UInt32 = target ? 1 : 0
             guard AudioObjectSetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<UInt32>.size), &v) == noErr else { return nil }
         } else {
             // No mute switch: the input volume goes all the way down, and back up afterwards.
-            var va = address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput)
-            guard AudioObjectHasProperty(d, &va), AudioObjectIsPropertySettable(d, &va, &settable) == noErr,
-                  settable.boolValue else { return nil }
-            var size = UInt32(MemoryLayout<Float32>.size)
-            if target {
-                var current = Float32(1)
-                AudioObjectGetPropertyData(d, &va, 0, nil, &size, &current)
-                var zero = Float32(0)
-                guard AudioObjectSetPropertyData(d, &va, 0, nil, size, &zero) == noErr else { return nil }
-                savedVolume = current
-            } else {
-                var back = savedVolume ?? 1
-                savedVolume = nil
-                AudioObjectSetPropertyData(d, &va, 0, nil, size, &back)
-            }
+            guard settable(d, kAudioDevicePropertyVolumeScalar) else { return nil }
+            let before = volume(d)
+            // Muted in an earlier run: where it was is gone, so a normal level.
+            var v = target ? 0 : savedVolume[d] ?? 0.75
+            var a = address(kAudioDevicePropertyVolumeScalar, kAudioObjectPropertyScopeInput)
+            guard AudioObjectSetPropertyData(d, &a, 0, nil, UInt32(MemoryLayout<Float32>.size), &v) == noErr else { return nil }
+            savedVolume[d] = target ? before : nil
         }
         muted = target
         return target
@@ -5020,7 +5076,9 @@ final class Battery {
             }, me)?.takeRetainedValue() else { return }
             CFRunLoopAddSource(CFRunLoopGetMain(), s, .defaultMode)
             source = s
-            plugged = read()?.plugged
+            let now = read()
+            plugged = now?.plugged
+            saidFull = now.map { $0.plugged && $0.full } ?? false   // full since before: no news
         } else if !Settings.shared.batteryEnabled, let s = source {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), s, .defaultMode)
             source = nil
@@ -14062,7 +14120,14 @@ final class QuickNote: NSObject, NSWindowDelegate {
         DispatchQueue.global(qos: .userInitiated).async {
             var err: NSDictionary?
             NSAppleScript(source: "tell application \"Notes\" to make new note with properties {body:\"\(escaped)\"}")?.executeAndReturnError(&err)
-            if err == nil, let notes = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Notes") {
+            if let err {
+                let refused = err[NSAppleScript.errorNumber] as? Int == -1743
+                DispatchQueue.main.async {
+                    Launcher.shared.onEvent?(.init(icon: "note.text", title: L("notesFailed"), detail: L(refused ? "notesRefused" : "notesKept"), ok: false))
+                }
+                return
+            }
+            if let notes = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Notes") {
                 NSWorkspace.shared.openApplication(at: notes, configuration: .init())
             }
         }
