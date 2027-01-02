@@ -5860,9 +5860,9 @@ final class NotchState: ObservableObject {
 
     var notchW: CGFloat = 185
     var notchH: CGFloat = 32
-    @Published var timerShown = false
+    @Published var beside = ClosedSide.Content.picture
     /// Width of each piece sticking out of the collapsed notch; the Foco countdown needs more room.
-    var side: CGFloat { (notchH + (timerShown ? 30 : 12)) * CGFloat(Settings.shared.sideScale) }
+    var side: CGFloat { ClosedSide.width(notchH: notchH, beside, scale: CGFloat(Settings.shared.sideScale)) }
     // Expanded layout: sections stacked (Foco, music, shelf), split by hairlines.
     static let width: CGFloat = 480
     /// A short notice doesn't need the open notch's whole width: as wide as its words, never narrower than the camera's band.
@@ -6620,10 +6620,28 @@ struct Waveform: View {
     }
 }
 
+/// The pieces beside the camera: what is drawn there has to end before the camera starts, where it can't be
+/// seen. Small sides hug their edge, and never get too narrow for a clock to be read.
+enum ClosedSide {
+    /// A cover, a wave or a ring; a clock; a clock with a symbol before it ("10 min" to a meeting).
+    enum Content { case picture, clock, symbolAndClock }
+    static func width(notchH: CGFloat, _ content: Content, scale: CGFloat) -> CGFloat {
+        switch content {
+        case .picture: return (notchH + 12) * scale
+        case .clock: return (notchH + 30) * max(1, scale)
+        case .symbolAndClock: return (notchH + 44) * max(1, scale)
+        }
+    }
+    static func padding(side: CGFloat, notchH: CGFloat) -> CGFloat { min(13, 13 * side / (notchH + 12)) }
+    static func room(side: CGFloat, notchH: CGFloat) -> CGFloat { side - padding(side: side, notchH: notchH) }
+    static func wave(side: CGFloat, notchH: CGFloat) -> CGFloat { min(26, (room(side: side, notchH: notchH) - 2).rounded(.down)) }
+}
+
 struct MiniWave: View {
     var playing: Bool
     var color: Color
-    var body: some View { WaveRep(playing: playing, color: color).frame(width: 26, height: 16) }
+    var width: CGFloat = 26
+    var body: some View { WaveRep(playing: playing, color: color).frame(width: width, height: 16) }
 
     private struct WaveRep: NSViewRepresentable {
         var playing: Bool, color: Color
@@ -10741,7 +10759,7 @@ struct NotchView: View {
                 .opacity(np.isPlaying ? 1 : 0.55)
                 .saturation(np.isPlaying ? 1 : 0.35)
                 .animation(.easeInOut(duration: 0.35), value: np.isPlaying)
-        case .wave: musicIndicator
+        case .wave: musicIndicator(width: ClosedSide.wave(side: ui.side, notchH: ui.notchH))
         case .clock:
             TimelineView(.everyMinute) { ctx in
                 Text(ctx.date, format: .dateTime.hour().minute())
@@ -10869,7 +10887,7 @@ struct NotchView: View {
         }
         .foregroundColor(.white.opacity(0.8))
         .animation(.easeInOut(duration: 0.35), value: nusySpot)
-        .padding(.horizontal, 13)
+        .padding(.horizontal, ClosedSide.padding(side: ui.side, notchH: ui.notchH))
         .frame(width: ui.notchW + ui.side * 2, height: ui.notchH)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) {
@@ -10906,10 +10924,10 @@ struct NotchView: View {
     }
 
     /// Bars that dance with the music, or a flowing wave in the Glass style.
-    @ViewBuilder private var musicIndicator: some View {
+    @ViewBuilder private func musicIndicator(width: CGFloat = 26) -> some View {
         // A pale cover gives a pale accent: kept bright enough to see on the dark panel.
         if settings.style == .glass {
-            MiniWave(playing: np.isPlaying, color: NotchInk.legible(np.accent))
+            MiniWave(playing: np.isPlaying, color: NotchInk.legible(np.accent), width: width)
         } else {
             Waveform(playing: np.isPlaying, color: NotchInk.legible(np.accent), glow: settings.style == .elevated)
         }
@@ -11270,7 +11288,7 @@ struct NotchView: View {
                 .id(np.title + np.artist)
                 .transition(.opacity.combined(with: .move(edge: .bottom)))
                 Spacer(minLength: 8)
-                musicIndicator
+                musicIndicator()
             }
             .animation(.easeInOut(duration: 0.3), value: np.title + np.artist)
             // 20 updates a second while playing, so the bar glides instead of stepping.
@@ -14571,8 +14589,9 @@ final class NotchController {
         let settings = Settings.shared
         let clockShown = np.hasMedia && (settings.closedLeft == .clock || settings.closedRight == .clock)
         let timerShown = foco.session != nil || clockShown || (!np.hasMedia && !activities.items.isEmpty && !activities.waiting)
-            || UpcomingEvent.shared.current(at: Date()) != nil
-        if ui.timerShown != timerShown { ui.timerShown = timerShown }
+        let paired = foco.session != nil ? np.hasMedia : UpcomingEvent.shared.current(at: Date()) != nil
+        let beside: ClosedSide.Content = paired ? .symbolAndClock : timerShown ? .clock : .picture
+        if ui.beside != beside { ui.beside = beside }
         let scale = CGFloat(min(max(Settings.shared.notchScale, 0.85), Double(NotchState.maxScale)))
         if ui.scale != scale { ui.scale = scale }
         if ui.level != nil && Date() >= levelUntil { ui.level = nil }
